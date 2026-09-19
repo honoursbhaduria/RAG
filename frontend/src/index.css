@@ -73,6 +73,13 @@
   --text-label--font-weight: 600;
 }
 
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 html,
 body {
   overflow-x: clip;
@@ -80,6 +87,24 @@ body {
   color: #1B1B1B;
   font-family: 'Inter', sans-serif;
   margin: 0;
+}
+
+/* Custom Sleek Smooth Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0d0e12;
+}
+::-webkit-scrollbar-thumb {
+  background: #272832;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: background 0.3s ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3e4052;
 }
 
 .text-balance {

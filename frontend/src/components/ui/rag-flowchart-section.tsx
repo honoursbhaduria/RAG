@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useRef, useState, useEffect } from 'react';
+import styled from 'styled-components';
+import { motion, useScroll, useTransform, MotionValue } from 'motion/react';
 import Loader from './astronaut-loader';
 
 interface FlowStep {
@@ -7,379 +9,400 @@ interface FlowStep {
   title: string;
   subtitle: string;
   metric: string;
-  image: string;
-  alt: string;
-  pos: {
-    desktop: React.CSSProperties;
-  };
+  description: string;
 }
 
 const FLOW_STEPS: FlowStep[] = [
   {
-    step: 'STEP 01',
+    step: 'STAGE 01',
     stepNum: 1,
     title: 'Document Ingestion',
-    subtitle: 'Multi-Format Cascade & OCR',
-    metric: 'Lossless Text Extraction',
-    image: '/images/flowchart/step1-ingestion.jpg',
-    alt: 'Automated document ingestion and OCR pipeline dashboard',
-    pos: {
-      desktop: { left: '3.5%', top: '30px', width: '310px' },
-    },
+    subtitle: 'Multi-Format Cascade',
+    metric: 'Lossless',
+    description: 'Lossless text extraction across PDF, Office docs, source code, and HTML.',
   },
   {
-    step: 'STEP 02',
+    step: 'STAGE 02',
     stepNum: 2,
     title: 'Semantic Chunking',
-    subtitle: 'Syntax Tree Tokenization',
-    metric: 'Context-Preserved Spans',
-    image: '/images/flowchart/step2-chunking.jpg',
-    alt: 'Semantic chunking and syntax tree tokenization analytics',
-    pos: {
-      desktop: { left: '37%', top: '15px', width: '300px' },
-    },
+    subtitle: 'AST Token Boundaries',
+    metric: 'Syntax',
+    description: 'Recursive syntax-aware chunking preserving contextual code spans.',
   },
   {
-    step: 'STEP 03',
+    step: 'STAGE 03',
     stepNum: 3,
     title: 'Dense Embeddings',
-    subtitle: 'High-Dim Latent Vectors',
-    metric: '3072-dim Vector Space',
-    image: '/images/flowchart/step3-embedding.jpg',
-    alt: '3072-dimensional dense embedding latent space projection',
-    pos: {
-      desktop: { right: '3.5%', top: '30px', width: '310px' },
-    },
+    subtitle: 'Gemini Latent Space',
+    metric: '3072-D',
+    description: 'High-dimensional semantic vector projections with Gemini 004.',
   },
   {
-    step: 'STEP 04',
+    step: 'STAGE 04',
     stepNum: 4,
     title: 'Vector Indexing',
-    subtitle: 'HNSW Graph Partitioning',
-    metric: 'Sub-5ms Graph Traversal',
-    image: '/images/flowchart/step4-indexing.jpg',
-    alt: 'Hierarchical Navigable Small World HNSW graph indexing structure',
-    pos: {
-      desktop: { right: '3.5%', top: '420px', width: '310px' },
-    },
+    subtitle: 'HNSW Graph Partition',
+    metric: '< 5ms',
+    description: 'Ultra-low latency graph traversal with strict session-isolated payload filters.',
   },
   {
-    step: 'STEP 05',
+    step: 'STAGE 05',
     stepNum: 5,
     title: 'Security Gate',
-    subtitle: 'Zero-Trust Safety Shield',
-    metric: '< 1ms Gate Interception',
-    image: '/images/flowchart/step5-security.jpg',
-    alt: 'Enterprise AI Guardrails zero-trust security policy dashboard',
-    pos: {
-      desktop: { right: '4.5%', top: '820px', width: '320px' },
-    },
+    subtitle: 'Zero-Trust Shield',
+    metric: '< 1ms',
+    description: 'Fast-path regex & cloud semantic gate blocking jailbreaks, SQLi, and scripts.',
   },
   {
-    step: 'STEP 06',
+    step: 'STAGE 06',
     stepNum: 6,
     title: 'Hybrid Retrieval',
-    subtitle: 'Dense & Sparse Fusion',
-    metric: 'Top-25 Candidate Pool',
-    image: '/images/flowchart/step6-retrieval.jpg',
-    alt: 'Hybrid dense and sparse information retrieval scoring dashboard',
-    pos: {
-      desktop: { left: '37%', top: '940px', width: '300px' },
-    },
+    subtitle: 'Session-Isolated Recall',
+    metric: 'Top-25',
+    description: 'Session-scoped vector search preventing cross-chat data leakage.',
   },
   {
-    step: 'STEP 07',
+    step: 'STAGE 07',
     stepNum: 7,
-    title: 'Cross-Rerank',
+    title: 'FlashRank Rerank',
     subtitle: 'Cross-Attention Scoring',
-    metric: 'Top-5 Precision Rerank',
-    image: '/images/flowchart/step7-rerank.jpg',
-    alt: 'Cross-attention query-document alignment scoring matrix',
-    pos: {
-      desktop: { left: '3.5%', top: '820px', width: '310px' },
-    },
+    metric: 'Top-5',
+    description: 'Local CPU cross-encoder filtering out noise and keeping top precision passages.',
   },
   {
-    step: 'STEP 08',
+    step: 'STAGE 08',
     stepNum: 8,
-    title: 'LLM Synthesis',
-    subtitle: 'Grounded Generation',
-    metric: 'Deterministic & Cited',
-    image: '/images/flowchart/step8-synthesis.jpg',
-    alt: 'Grounded generative AI response synthesis with source citations',
-    pos: {
-      desktop: { left: '3.5%', top: '420px', width: '310px' },
-    },
+    title: 'Groq LPU Synthesis',
+    subtitle: 'Deterministic Citations',
+    metric: '120B',
+    description: 'Compound reasoning with gpt-oss-120b and automatic low-latency fallback.',
   },
 ];
 
-export const RagFlowchartSection: React.FC = () => {
+const StyledCardWrapper = styled.div`
+  .outer {
+    width: 270px;
+    height: 220px;
+    border-radius: 10px;
+    padding: 1px;
+    background: radial-gradient(circle 230px at 0% 0%, #ffffff, #0c0d0d);
+    position: relative;
+    box-shadow: none;
+  }
+
+  .dot {
+    width: 5px;
+    aspect-ratio: 1;
+    position: absolute;
+    background-color: #fff;
+    border-radius: 100px;
+    z-index: 4;
+    right: 10%;
+    top: 10%;
+    box-shadow: none;
+    animation: moveDot 6s linear infinite;
+  }
+
+  @keyframes moveDot {
+    0%,
+    100% {
+      top: 10%;
+      right: 10%;
+    }
+    25% {
+      top: 10%;
+      right: calc(100% - 35px);
+    }
+    50% {
+      top: calc(100% - 30px);
+      right: calc(100% - 35px);
+    }
+    75% {
+      top: calc(100% - 30px);
+      right: 10%;
+    }
+  }
+
+  .card {
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    border-radius: 9px;
+    border: solid 1px #202222;
+    background-size: 20px 20px;
+    background: radial-gradient(circle 280px at 0% 0%, #444444, #0c0d0d);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-direction: column;
+    color: #fff;
+    padding: 18px 14px;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .ray {
+    width: 220px;
+    height: 45px;
+    border-radius: 100px;
+    position: absolute;
+    background-color: #c7c7c7;
+    opacity: 0.15;
+    transform-origin: 10%;
+    top: 0%;
+    left: 0;
+    transform: rotate(40deg);
+    pointer-events: none;
+    box-shadow: none;
+  }
+
+  .card .stage-badge {
+    font-family: 'Iosevka Charon', monospace, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    color: #a1a1aa;
+    text-transform: uppercase;
+    z-index: 2;
+    margin-bottom: 2px;
+  }
+
+  .card .text {
+    font-weight: bolder;
+    font-size: 2.4rem;
+    line-height: 1.1;
+    background: linear-gradient(45deg, #000000 4%, #ffffff, #000000);
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    z-index: 2;
+    font-family: inherit;
+    text-align: center;
+  }
+
+  .card .card-title {
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: #f4f4f5;
+    margin-top: 4px;
+    z-index: 2;
+    text-align: center;
+    letter-spacing: -0.01em;
+  }
+
+  .card .card-subtitle {
+    font-family: 'Iosevka Charon', monospace, monospace;
+    font-size: 0.7rem;
+    color: #71717a;
+    margin-top: 2px;
+    z-index: 2;
+    text-align: center;
+  }
+
+  .line {
+    width: 100%;
+    height: 1px;
+    position: absolute;
+    background-color: #2c2c2c;
+    pointer-events: none;
+  }
+  .topl {
+    top: 10%;
+    background: linear-gradient(90deg, #888888 30%, #1d1f1f 70%);
+  }
+  .bottoml {
+    bottom: 10%;
+  }
+  .leftl {
+    left: 10%;
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(180deg, #747474 30%, #222424 70%);
+  }
+  .rightl {
+    right: 10%;
+    width: 1px;
+    height: 100%;
+  }
+`;
+
+interface OrbitalCardProps {
+  step: FlowStep;
+  index: number;
+  total: number;
+  scrollYProgress: MotionValue<number>;
+  radius: number;
+  scaleFactor: number;
+}
+
+const OrbitalCard: React.FC<OrbitalCardProps> = ({
+  step,
+  index,
+  total,
+  scrollYProgress,
+  radius,
+  scaleFactor,
+}) => {
+  // Target angle in radians: index 0 at top (-PI/2), moving clockwise
+  const angle = (index * (2 * Math.PI)) / total - Math.PI / 2;
+  const targetX = radius * Math.cos(angle);
+  const targetY = radius * Math.sin(angle);
+
+  // Stagger sequence over scroll progress range 0.05 -> 0.78
+  const scrollSpan = 0.72;
+  const stepInterval = scrollSpan / total; // ~0.09 per card
+  const start = 0.05 + index * stepInterval;
+  const burst = start + stepInterval * 0.7;
+  const settle = start + stepInterval;
+
+  // Frame-by-frame interpolation from behind astronaut (0, 0) to circular orbit (targetX, targetY)
+  const x = useTransform(scrollYProgress, [0, start, settle, 1], [0, 0, targetX, targetX]);
+  const y = useTransform(scrollYProgress, [0, start, settle, 1], [0, 0, targetY, targetY]);
+  const scale = useTransform(
+    scrollYProgress,
+    [0, start, burst, settle, 1],
+    [0.05, 0.05, 1.05 * scaleFactor, 1.0 * scaleFactor, 1.0 * scaleFactor]
+  );
+  const opacity = useTransform(scrollYProgress, [0, start, start + 0.02, 1], [0, 0, 1, 1]);
 
   return (
-    <div className="w-full relative bg-page-bg">
-      {/* Desktop Visual Flowchart (1320px high canvas) */}
-      <section className="hidden xl:block h-[1320px] w-full max-w-[1728px] mx-auto relative overflow-hidden select-none">
-        {/* SVG Flowchart Connectors (Crisp, No Glow) */}
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none z-0"
-          viewBox="0 0 1600 1320"
-          fill="none"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            {/* Clean, crisp technical arrowhead (no glow) */}
-            <marker id="cleanArrowHead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-              <path d="M 0 0 L 6 3 L 0 6 Z" fill="#71717a" />
-            </marker>
-          </defs>
-
-          {/* Clean Flow Paths (Crisp neutral lines, no glow) */}
-          {/* Path 1 -> 2 */}
-          <path
-            d="M 360 140 C 460 120, 500 120, 590 120"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3.5s" repeatCount="indefinite" path="M 360 140 C 460 120, 500 120, 590 120" />
-          </circle>
-
-          {/* Path 2 -> 3 */}
-          <path
-            d="M 890 120 C 1000 120, 1120 130, 1225 140"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3.5s" repeatCount="indefinite" path="M 890 120 C 1000 120, 1120 130, 1225 140" />
-          </circle>
-
-          {/* Path 3 -> 4 */}
-          <path
-            d="M 1380 320 C 1430 350, 1430 400, 1380 440"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3s" repeatCount="indefinite" path="M 1380 320 C 1430 350, 1430 400, 1380 440" />
-          </circle>
-
-          {/* Path 4 -> 5 */}
-          <path
-            d="M 1380 710 C 1430 750, 1430 790, 1390 840"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3s" repeatCount="indefinite" path="M 1380 710 C 1430 750, 1430 790, 1390 840" />
-          </circle>
-
-          {/* Path 5 -> 6 */}
-          <path
-            d="M 1210 960 C 1110 1010, 1020 1060, 890 1060"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3.5s" repeatCount="indefinite" path="M 1210 960 C 1110 1010, 1020 1060, 890 1060" />
-          </circle>
-
-          {/* Path 6 -> 7 */}
-          <path
-            d="M 590 1060 C 490 1060, 440 1010, 360 960"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3.5s" repeatCount="indefinite" path="M 590 1060 C 490 1060, 440 1010, 360 960" />
-          </circle>
-
-          {/* Path 7 -> 8 */}
-          <path
-            d="M 210 840 C 170 790, 170 730, 210 690"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3s" repeatCount="indefinite" path="M 210 840 C 170 790, 170 730, 210 690" />
-          </circle>
-
-          {/* Path 8 -> 1 (Agent Cycle) */}
-          <path
-            d="M 210 440 C 170 380, 170 320, 210 260"
-            stroke="#71717a"
-            strokeWidth="1.75"
-            strokeDasharray="6 5"
-            markerEnd="url(#cleanArrowHead)"
-          />
-          <circle r="3" fill="#a1a1aa">
-            <animateMotion dur="3s" repeatCount="indefinite" path="M 210 440 C 170 380, 170 320, 210 260" />
-          </circle>
-
-          {/* Central Neutral Conduits to Astronaut */}
-          <path
-            d="M 360 550 C 490 550, 600 550, 660 550"
-            stroke="#52525b"
-            strokeWidth="1.2"
-            strokeDasharray="4 6"
-            strokeOpacity="0.4"
-          />
-          <path
-            d="M 1240 550 C 1110 550, 1000 550, 940 550"
-            stroke="#52525b"
-            strokeWidth="1.2"
-            strokeDasharray="4 6"
-            strokeOpacity="0.4"
-          />
-        </svg>
-
-        {/* Central Anchor - 3D Astronaut (Clean, No Glow, No Concentric Circles) */}
-        <div
-          className="absolute z-20 select-none flex flex-col items-center justify-center pointer-events-none"
-          style={{ left: '50%', top: '550px', transform: 'translate(-50%, -50%)' }}
-        >
-          <Loader size={340} />
+    <motion.div
+      style={{
+        x,
+        y,
+        scale,
+        opacity,
+        position: 'absolute',
+        left: '50%',
+        top: '50%',
+        marginLeft: '-135px',
+        marginTop: '-110px',
+        zIndex: 15,
+      }}
+      className="will-change-transform select-none"
+    >
+      <StyledCardWrapper>
+        <div className="outer">
+          <div className="dot" style={{ animationDelay: `-${index * 0.75}s` }} />
+          <div className="card">
+            <div className="ray" />
+            <div className="stage-badge">{step.step}</div>
+            <div className="text">{step.metric}</div>
+            <div className="card-title">{step.title}</div>
+            <div className="card-subtitle">{step.subtitle}</div>
+            <div className="line topl" />
+            <div className="line leftl" />
+            <div className="line bottoml" />
+            <div className="line rightl" />
+          </div>
         </div>
+      </StyledCardWrapper>
+    </motion.div>
+  );
+};
 
-        {/* 8 Gray Framed Flowchart Cards Surrounding the Astronaut (Static, No Hover Effects) */}
-        {FLOW_STEPS.map((step) => (
+export const RagFlowchartSection: React.FC = () => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [dimensions, setDimensions] = useState({
+    radius: 390,
+    cardScale: 1,
+    isMobile: false,
+  });
+
+  // Measure and adapt circle radius based on viewport
+  useEffect(() => {
+    const handleResize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isMob = w < 768;
+
+      const minDim = Math.min(w, h);
+      let rad = 390;
+      let scale = 1;
+
+      if (isMob) {
+        rad = Math.max(135, Math.min(w * 0.34, h * 0.28));
+        scale = Math.max(0.55, w / 720);
+      } else if (minDim < 850) {
+        rad = Math.max(260, minDim * 0.34);
+        scale = Math.max(0.72, minDim / 1150);
+      } else if (minDim < 1050) {
+        rad = Math.max(320, minDim * 0.36);
+        scale = Math.max(0.85, minDim / 1250);
+      } else {
+        rad = 410;
+        scale = 1;
+      }
+
+      setDimensions({
+        radius: rad,
+        cardScale: scale,
+        isMobile: isMob,
+      });
+    };
+
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Track scroll through the 350vh runway
+  const { scrollYProgress } = useScroll({
+    target: containerRef,
+    offset: ['start start', 'end end'],
+  });
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative w-full bg-[#08080a] text-white"
+      style={{ height: '360vh' }}
+    >
+      {/* Sticky Fullscreen Stage */}
+      <div className="sticky top-0 h-screen w-full flex items-center justify-center overflow-hidden">
+        {/* Central Orbital Arena */}
+        <div className="relative flex items-center justify-center w-full h-full">
+          {/* Faint Clean Orbital Guide Circle (No Shadow / No Glow) */}
           <div
-            key={step.stepNum}
-            className="absolute z-10"
-            style={step.pos.desktop}
+            className="absolute rounded-full pointer-events-none border border-white/[0.06] border-dashed"
+            style={{
+              width: `${dimensions.radius * 2}px`,
+              height: `${dimensions.radius * 2}px`,
+              left: '50%',
+              top: '50%',
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+
+          {/* 8 Emerging Orbital Cards (Start Behind Astronaut at Center) */}
+          {FLOW_STEPS.map((step, index) => (
+            <OrbitalCard
+              key={step.stepNum}
+              step={step}
+              index={index}
+              total={FLOW_STEPS.length}
+              scrollYProgress={scrollYProgress}
+              radius={dimensions.radius}
+              scaleFactor={dimensions.cardScale}
+            />
+          ))}
+
+          {/* Central 3D Floating Astronaut (Z-Index: 25 - Cards Emerge From Behind Him) */}
+          <div
+            className="absolute z-25 pointer-events-none select-none flex flex-col items-center justify-center"
+            style={{
+              left: '50%',
+              top: '50%',
+              transform: 'translate(-50%, -50%)',
+            }}
           >
-            {/* Gray Matte Gallery Chassis Frame (No Hover, No Shadow) */}
-            <div className="relative rounded-[20px] p-3.5 bg-[#252528] border border-neutral-600/50">
-              {/* Corner registration marks */}
-              <div className="absolute top-2 left-2 w-1.5 h-1.5 border-t border-l border-neutral-500/50 pointer-events-none" />
-              <div className="absolute top-2 right-2 w-1.5 h-1.5 border-t border-r border-neutral-500/50 pointer-events-none" />
-              <div className="absolute bottom-2 left-2 w-1.5 h-1.5 border-b border-l border-neutral-500/50 pointer-events-none" />
-              <div className="absolute bottom-2 right-2 w-1.5 h-1.5 border-b border-r border-neutral-500/50 pointer-events-none" />
-
-              {/* Frame Header Bar */}
-              <div className="flex items-center justify-between px-1 pb-2 border-b border-neutral-600/40 mb-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-neutral-400" />
-                  <span className="font-mono text-[11px] font-semibold tracking-wider text-neutral-300">
-                    {step.step}
-                  </span>
-                </div>
-              </div>
-
-              {/* Framed Image Canvas (Clean, No Dark Shadow Overlay) */}
-              <div className="relative h-[160px] w-full rounded-[12px] overflow-hidden border border-neutral-700/60 bg-[#1b1b1d]">
-                <img
-                  src={step.image}
-                  alt={step.alt}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-              </div>
-
-              {/* Frame Footer Info */}
-              <div className="pt-2.5 px-1">
-                <h4 className="font-sans text-sm font-semibold text-neutral-200">
-                  {step.title}
-                </h4>
-                <p className="font-mono text-[11px] text-neutral-400 mt-0.5">
-                  {step.subtitle}
-                </p>
-                <div className="mt-2 pt-1.5 border-t border-neutral-600/40 flex items-center justify-between text-[11px] font-mono text-neutral-400">
-                  <span>{step.metric}</span>
-                </div>
-              </div>
+            <div className="relative flex items-center justify-center">
+              <Loader size={Math.round(270 * dimensions.cardScale)} />
             </div>
           </div>
-        ))}
-      </section>
-
-      {/* Mobile/Tablet Responsive Flowchart View — Full-width cards like Subsystems */}
-      <section className="block xl:hidden py-16 sm:py-20 px-4 sm:px-6 w-full max-w-[1728px] mx-auto select-none overflow-x-clip bg-page-bg">
-        {/* Mobile Central Astronaut */}
-        <div className="flex flex-col items-center justify-center mb-10">
-          <Loader size={220} />
         </div>
-
-
-
-
-        {/* Full-width Sticky Stacking Cards */}
-        <div className="relative w-full pb-16">
-          {FLOW_STEPS.map((step, index) => (
-            <div
-              key={step.stepNum}
-              className="sticky w-full"
-              style={{
-                top: `${80 + index * 14}px`,
-                zIndex: 10 + index,
-                marginBottom: index === FLOW_STEPS.length - 1 ? '0' : '28px',
-              }}
-            >
-              <div
-                className="bg-panel-bg rounded-[24px] sm:rounded-[32px] p-5 sm:p-7 flex flex-col border border-line/30 w-full shadow-[0_4px_24px_-6px_rgba(0,0,0,0.10)] transition-shadow duration-300"
-              >
-                {/* Card Text Content */}
-                <div className="mb-4">
-                  <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.15em] text-muted mb-1.5">
-                    {step.step}
-                  </p>
-                  <h4 className="font-h3 text-lg sm:text-xl font-semibold text-text mb-1">
-                    {step.title}
-                  </h4>
-                  <p className="font-body-md text-sm text-muted leading-relaxed">
-                    {step.subtitle}
-                  </p>
-                </div>
-
-                {/* Card Image */}
-                <div className="rounded-2xl bg-[#111111] border border-neutral-800/90 shadow-xl overflow-hidden">
-                  {/* Window Chrome */}
-                  <div className="flex items-center justify-between px-4 py-2.5 bg-[#181818] border-b border-neutral-800/80">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]/90" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]/90" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]/90" />
-                    </div>
-                    <span className="text-[10px] font-mono uppercase text-neutral-500 font-medium">
-                      stage 0{step.stepNum}
-                    </span>
-                  </div>
-
-                  {/* Image Canvas */}
-                  <div className="relative w-full h-[160px] sm:h-[200px] bg-[#1b1b1d]">
-                    <img
-                      src={step.image}
-                      alt={step.alt}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                  </div>
-
-                  {/* Bottom Info Bar */}
-                  <div className="px-4 py-2.5 bg-[#161616] border-t border-neutral-800/60 flex items-center justify-between text-[11px] font-mono text-neutral-400">
-                    <span className="text-emerald-400">{step.metric}</span>
-                    <span className="text-neutral-500">{step.subtitle}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      </div>
     </div>
   );
 };
