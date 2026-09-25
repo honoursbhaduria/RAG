@@ -27,6 +27,7 @@ if langsmith_key:
 from fastapi import FastAPI, Response, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
+from app.config import settings
 from app.agents.graph import rag_agent
 from app.guardrails import initialize_rails, guard
 from app.services.code_service import generate_code_assistance
@@ -186,6 +187,54 @@ def health():
     }
 
 
+@app.get("/diagnostic", tags=["System"])
+def diagnostic():
+    """Subsystem connectivity and health diagnostic check."""
+    report = {
+        "groq": "unknown",
+        "portkey": "unknown",
+        "qdrant": "unknown",
+        "database": "unknown"
+    }
+
+    # 1. Groq Test
+    try:
+        from groq import Groq
+        if settings.GROQ_API_KEY:
+            client = Groq(api_key=settings.GROQ_API_KEY)
+            client.models.list()
+            report["groq"] = f"ok (model: {settings.GROQ_MODEL})"
+        else:
+            report["groq"] = "missing GROQ_API_KEY"
+    except Exception as e:
+        report["groq"] = f"error: {str(e)[:100]}"
+
+    # 2. Portkey Test
+    if settings.PORTKEY_API_KEY and settings.PORTKEY_API_KEY.strip() and not settings.PORTKEY_API_KEY.strip().startswith("pk-dummy"):
+        report["portkey"] = "configured"
+    else:
+        report["portkey"] = "disabled/dummy (using direct Groq fallback)"
+
+    # 3. Qdrant Test
+    try:
+        from app.services.retrieval.qdrant_service import client as qdrant_client
+        collections = qdrant_client.get_collections()
+        report["qdrant"] = f"ok (collections: {len(collections.collections)})"
+    except Exception as e:
+        report["qdrant"] = f"error: {str(e)[:100]}"
+
+    # 4. Database Test
+    try:
+        from app.services.session_store import get_db_connection
+        conn, engine = get_db_connection()
+        conn.close()
+        report["database"] = f"ok ({engine})"
+    except Exception as e:
+        report["database"] = f"error: {str(e)[:100]}"
+
+    return report
+
+
 @app.get("/graph", tags=["Agent Workflow"])
 def get_graph_image():
     """
@@ -308,11 +357,13 @@ def query(request: QueryRequest):
             "active_documents": effective_filenames
         }
     except Exception as e:
-        logfire.error(f"Backend Execution Failed: {e}")
+        import traceback
+        err_msg = f"{type(e).__name__}: {str(e)}"
+        logfire.error(f"Backend Execution Failed: {err_msg}\n{traceback.format_exc()}")
         return {
             "question": q,
-            "answer": "I apologize, but I encountered an internal error while processing your request. Please try again later.",
-            "thought_process": ["Error encountered during execution."],
+            "answer": f"I apologize, but I encountered an internal error while processing your request: {err_msg}. Please verify API keys or retry.",
+            "thought_process": [f"Error encountered during execution: {err_msg}"],
             "status": "error",
             "sources": [],
             "active_documents": effective_filenames
@@ -340,18 +391,27 @@ def code_assist(request: CodeAssistRequest):
             "engine": "guardrails-shield"
         }
 
-    answer, code, lang, engine_used = generate_code_assistance(
-        prompt=request.prompt,
-        code_context=request.code,
-        language=request.language or "python",
-        engine=request.engine or "groq"
-    )
-    return {
-        "answer": answer,
-        "code": code,
-        "language": lang,
-        "engine": engine_used
-    }
+    try:
+        answer, code, lang, engine_used = generate_code_assistance(
+            prompt=request.prompt,
+            code_context=request.code,
+            language=request.language or "python",
+            engine=request.engine or "groq"
+        )
+        return {
+            "answer": answer,
+            "code": code,
+            "language": lang,
+            "engine": engine_used
+        }
+    except Exception as e:
+        logfire.error(f"Code assist execution failed: {e}")
+        return {
+            "answer": f"Code generation encountered an error: {type(e).__name__}: {str(e)}. Please retry with another prompt or engine.",
+            "code": None,
+            "language": request.language or "python",
+            "engine": "error"
+        }
 
 
 class UploadFileResponse(BaseModel):

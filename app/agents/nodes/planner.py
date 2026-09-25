@@ -73,9 +73,18 @@ def planner_node(state: AgentState):
     """
 
     with logfire.span("🧠 Planner Decision"):
-        decision = llm.invoke(prompt).content.strip()
-        decision = decision.strip('"`\'')
-        logfire.info(f"Intent identified: {decision}")
+        try:
+            decision = llm.invoke(prompt).content.strip()
+            decision = decision.strip('"`\'')
+            logfire.info(f"Intent identified: {decision}")
+        except Exception as e:
+            logfire.warning(f"Planner LLM failed ({e}); applying heuristic fallback.")
+            if is_pure_greeting:
+                decision = "CONVERSATIONAL"
+            elif has_docs:
+                decision = user_message
+            else:
+                decision = user_message or "CONVERSATIONAL"
 
     if "FILES_INQUIRY" in decision:
         files_label = f"{len(filenames)} document(s): {', '.join(filenames)}" if filenames else "no attached documents"
