@@ -52,14 +52,23 @@ def _get_gemini():
     return _gemini_model
 
 
+_local_probe_done = False
+
 def _get_local():
     """Lazy-load the sentence-transformers fallback (768-dim). Loaded once."""
-    global _local_model
-    if _local_model is None:
+    global _local_model, _local_probe_done
+    if _local_probe_done:
+        return _local_model
+    _local_probe_done = True
+    try:
         from sentence_transformers import SentenceTransformer
-        logfire.info("Loading sentence-transformers fallback (all-mpnet-base-v2, 768-dim).")
         _local_model = SentenceTransformer("all-mpnet-base-v2")
+        logfire.info("Sentence-transformers fallback loaded (all-mpnet-base-v2, 768-dim).")
+    except BaseException:
+        _local_model = None
     return _local_model
+
+
 
 
 # ── Low-level embedding calls ─────────────────────────────────────────────────────
@@ -98,7 +107,10 @@ def _gemini_embed_documents(batch: list[str]) -> list[list[float]]:
 
 
 def _local_embed_documents(batch: list[str]) -> list[list[float]]:
-    return _get_local().encode(batch, show_progress_bar=False).tolist()
+    local_model = _get_local()
+    if local_model is None:
+        raise RuntimeError("Local embedding model is unavailable.")
+    return local_model.encode(batch, show_progress_bar=False).tolist()
 
 
 # ── Ingestion API ─────────────────────────────────────────────────────────────────
@@ -158,8 +170,15 @@ def embed_query(query: str) -> dict[str, list[float]]:
         try:
             out[GEMINI_VECTOR] = gemini.embed_query(query)
         except Exception as e:
-            logfire.warning(f"Gemini query embed failed: {e}. Using local only.")
+            logfire.warning(f"Gemini query embed failed: {e}.")
 
-    # Always provide the local vector too, so we can match locally-embedded docs.
-    out[LOCAL_VECTOR] = _get_local().encode([query])[0].tolist()
+    # Provide local vector if local model is available
+    try:
+        local_model = _get_local()
+        if local_model is not None:
+            out[LOCAL_VECTOR] = local_model.encode([query])[0].tolist()
+    except Exception as e:
+        logfire.warning(f"Local query embed failed/unavailable: {e}")
+
     return out
+

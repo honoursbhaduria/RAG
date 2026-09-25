@@ -27,6 +27,8 @@ wheels/
 
 # Environment variables
 .env
+env-honours
+
 
 # Local Vector Store
 index.faiss

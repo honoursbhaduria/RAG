@@ -79,151 +79,212 @@ const FLOW_STEPS: FlowStep[] = [
   },
 ];
 
-const StyledCardWrapper = styled.div`
-  .outer {
+const StyledWrapper = styled.div`
+  .parent {
     width: 270px;
-    height: 220px;
-    border-radius: 10px;
-    padding: 1px;
-    background: radial-gradient(circle 230px at 0% 0%, #ffffff, #0c0d0d);
-    position: relative;
-    box-shadow: none;
-  }
-
-  .dot {
-    width: 5px;
-    aspect-ratio: 1;
-    position: absolute;
-    background-color: #fff;
-    border-radius: 100px;
-    z-index: 4;
-    right: 10%;
-    top: 10%;
-    box-shadow: none;
-    animation: moveDot 6s linear infinite;
-  }
-
-  @keyframes moveDot {
-    0%,
-    100% {
-      top: 10%;
-      right: 10%;
-    }
-    25% {
-      top: 10%;
-      right: calc(100% - 35px);
-    }
-    50% {
-      top: calc(100% - 30px);
-      right: calc(100% - 35px);
-    }
-    75% {
-      top: calc(100% - 30px);
-      right: 10%;
-    }
+    height: 270px;
+    perspective: 1000px;
   }
 
   .card {
-    z-index: 1;
-    width: 100%;
     height: 100%;
-    border-radius: 9px;
-    border: solid 1px #202222;
-    background-size: 20px 20px;
-    background: radial-gradient(circle 280px at 0% 0%, #444444, #0c0d0d);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    border-radius: 36px;
+    background: linear-gradient(135deg, #22201e 0%, #151413 55%, #0b0b0d 100%);
+    border: 1px solid rgba(250, 249, 245, 0.16);
+    transition: all 0.5s ease-in-out;
+    transform-style: preserve-3d;
+    box-shadow: rgba(0, 0, 0, 0.6) 0px 20px 30px -10px;
     position: relative;
-    flex-direction: column;
-    color: #fff;
-    padding: 18px 14px;
-    box-shadow: none;
     overflow: hidden;
   }
 
-  .ray {
-    width: 220px;
-    height: 45px;
-    border-radius: 100px;
+  .glass {
+    transform-style: preserve-3d;
     position: absolute;
-    background-color: #c7c7c7;
-    opacity: 0.15;
-    transform-origin: 10%;
-    top: 0%;
-    left: 0;
-    transform: rotate(40deg);
+    inset: 7px;
+    border-radius: 40px;
+    border-top-right-radius: 95%;
+    background: linear-gradient(0deg, rgba(250, 249, 245, 0.04) 0%, rgba(250, 249, 245, 0.14) 100%);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    transform: translate3d(0px, 0px, 25px);
+    border-left: 1px solid rgba(250, 249, 245, 0.28);
+    border-bottom: 1px solid rgba(250, 249, 245, 0.28);
+    transition: all 0.5s ease-in-out;
     pointer-events: none;
-    box-shadow: none;
   }
 
-  .card .stage-badge {
-    font-family: 'Iosevka Charon', monospace, monospace;
+  .content {
+    padding: 60px 18px 0px 18px;
+    transform: translate3d(0, 0, 28px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .content .stage-badge {
+    font-family: 'Iosevka Charon', monospace;
     font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.15em;
-    color: #a1a1aa;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #c4c0b5;
     text-transform: uppercase;
-    z-index: 2;
     margin-bottom: 2px;
   }
 
-  .card .text {
-    font-weight: bolder;
-    font-size: 2.4rem;
-    line-height: 1.1;
-    background: linear-gradient(45deg, #000000 4%, #ffffff, #000000);
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    z-index: 2;
-    font-family: inherit;
-    text-align: center;
-  }
-
-  .card .card-title {
-    font-weight: 600;
-    font-size: 0.875rem;
-    color: #f4f4f5;
-    margin-top: 4px;
-    z-index: 2;
-    text-align: center;
+  .content .title {
+    display: block;
+    color: #FAF9F5;
+    font-weight: 800;
+    font-size: 16px;
     letter-spacing: -0.01em;
-  }
-
-  .card .card-subtitle {
-    font-family: 'Iosevka Charon', monospace, monospace;
-    font-size: 0.7rem;
-    color: #71717a;
+    line-height: 1.2;
     margin-top: 2px;
-    z-index: 2;
-    text-align: center;
   }
 
-  .line {
-    width: 100%;
-    height: 1px;
+  .content .text {
+    display: block;
+    color: #a39f95;
+    font-size: 11.5px;
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+
+  .bottom {
+    padding: 8px 12px;
+    transform-style: preserve-3d;
     position: absolute;
-    background-color: #2c2c2c;
-    pointer-events: none;
+    bottom: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transform: translate3d(0, 0, 28px);
   }
-  .topl {
-    top: 10%;
-    background: linear-gradient(90deg, #888888 30%, #1d1f1f 70%);
+
+  .bottom .metric-pill {
+    font-family: 'Iosevka Charon', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #FAF9F5;
+    background: rgba(250, 249, 245, 0.08);
+    border: 1px solid rgba(250, 249, 245, 0.18);
+    padding: 4px 10px;
+    border-radius: 20px;
+    letter-spacing: 0.02em;
   }
-  .bottoml {
-    bottom: 10%;
+
+  .bottom .view-more {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: #FAF9F5;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.85;
+    transition: all 0.2s ease-in-out;
   }
-  .leftl {
-    left: 10%;
-    width: 1px;
-    height: 100%;
-    background: linear-gradient(180deg, #747474 30%, #222424 70%);
+
+  .bottom .view-more .svg {
+    stroke: #FAF9F5;
+    stroke-width: 2.5px;
+    width: 12px;
+    height: 12px;
   }
-  .rightl {
-    right: 10%;
-    width: 1px;
-    height: 100%;
+
+  .logo {
+    position: absolute;
+    right: 0;
+    top: 0;
+    transform-style: preserve-3d;
+  }
+
+  .logo .circle {
+    display: block;
+    position: absolute;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    top: 0;
+    right: 0;
+    box-shadow: rgba(0, 0, 0, 0.35) -8px 8px 16px 0px;
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    background: rgba(250, 249, 245, 0.07);
+    border: 1px solid rgba(250, 249, 245, 0.12);
+    transition: all 0.5s ease-in-out;
+  }
+
+  .logo .circle1 {
+    width: 155px;
+    transform: translate3d(0, 0, 18px);
+    top: 8px;
+    right: 8px;
+  }
+
+  .logo .circle2 {
+    width: 125px;
+    transform: translate3d(0, 0, 36px);
+    top: 12px;
+    right: 12px;
+    transition-delay: 0.3s;
+  }
+
+  .logo .circle3 {
+    width: 95px;
+    transform: translate3d(0, 0, 54px);
+    top: 18px;
+    right: 18px;
+    transition-delay: 0.6s;
+  }
+
+  .logo .circle4 {
+    width: 68px;
+    transform: translate3d(0, 0, 72px);
+    top: 24px;
+    right: 24px;
+    transition-delay: 0.9s;
+  }
+
+  .logo .circle5 {
+    width: 44px;
+    transform: translate3d(0, 0, 90px);
+    top: 28px;
+    right: 28px;
+    display: grid;
+    place-content: center;
+    background: linear-gradient(135deg, #FAF9F5 0%, #b8b4ab 100%);
+    border: none;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    transition-delay: 1.2s;
+  }
+
+  .logo .circle5 .circle-step {
+    font-family: 'Iosevka Charon', monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: #121110;
+  }
+
+  .parent:hover .card {
+    transform: rotate3d(1, 1, 0, 24deg);
+    box-shadow: rgba(0, 0, 0, 0.7) 24px 40px 30px -20px;
+    border-color: rgba(250, 249, 245, 0.38);
+  }
+
+  .parent:hover .card .logo .circle2 {
+    transform: translate3d(0, 0, 48px);
+  }
+
+  .parent:hover .card .logo .circle3 {
+    transform: translate3d(0, 0, 68px);
+  }
+
+  .parent:hover .card .logo .circle4 {
+    transform: translate3d(0, 0, 88px);
+  }
+
+  .parent:hover .card .logo .circle5 {
+    transform: translate3d(0, 0, 108px);
   }
 `;
 
@@ -232,7 +293,8 @@ interface OrbitalCardProps {
   index: number;
   total: number;
   scrollYProgress: MotionValue<number>;
-  radius: number;
+  radiusX: number;
+  radiusY: number;
   scaleFactor: number;
 }
 
@@ -241,30 +303,35 @@ const OrbitalCard: React.FC<OrbitalCardProps> = ({
   index,
   total,
   scrollYProgress,
-  radius,
+  radiusX,
+  radiusY,
   scaleFactor,
 }) => {
   // Target angle in radians: index 0 at top (-PI/2), moving clockwise
+  // Index 4 is at PI/2 (direct bottom: Security Gate)
   const angle = (index * (2 * Math.PI)) / total - Math.PI / 2;
-  const targetX = radius * Math.cos(angle);
-  const targetY = radius * Math.sin(angle);
+  const targetX = radiusX * Math.cos(angle);
+  const targetY = radiusY * Math.sin(angle);
 
-  // Stagger sequence over scroll progress range 0.05 -> 0.78
-  const scrollSpan = 0.72;
-  const stepInterval = scrollSpan / total; // ~0.09 per card
-  const start = 0.05 + index * stepInterval;
-  const burst = start + stepInterval * 0.7;
-  const settle = start + stepInterval;
+  // All cards emerge together simultaneously at once (synchronized radial expansion)
+  const start = 0.03;
+  const burst = 0.16;
+  const settle = 0.22;
 
   // Frame-by-frame interpolation from behind astronaut (0, 0) to circular orbit (targetX, targetY)
+  // Cards emerge all at once and then STAY visible throughout the scroll runway (never disappear)
   const x = useTransform(scrollYProgress, [0, start, settle, 1], [0, 0, targetX, targetX]);
   const y = useTransform(scrollYProgress, [0, start, settle, 1], [0, 0, targetY, targetY]);
   const scale = useTransform(
     scrollYProgress,
     [0, start, burst, settle, 1],
-    [0.05, 0.05, 1.05 * scaleFactor, 1.0 * scaleFactor, 1.0 * scaleFactor]
+    [0.05, 0.05, 1.04 * scaleFactor, 1.0 * scaleFactor, 1.0 * scaleFactor]
   );
-  const opacity = useTransform(scrollYProgress, [0, start, start + 0.02, 1], [0, 0, 1, 1]);
+  const opacity = useTransform(
+    scrollYProgress,
+    [0, start, start + 0.04, 1],
+    [0, 0, 1, 1]
+  );
 
   return (
     <motion.div
@@ -277,27 +344,41 @@ const OrbitalCard: React.FC<OrbitalCardProps> = ({
         left: '50%',
         top: '50%',
         marginLeft: '-135px',
-        marginTop: '-110px',
+        marginTop: '-135px',
         zIndex: 15,
       }}
       className="will-change-transform select-none"
     >
-      <StyledCardWrapper>
-        <div className="outer">
-          <div className="dot" style={{ animationDelay: `-${index * 0.75}s` }} />
+      <StyledWrapper>
+        <div className="parent">
           <div className="card">
-            <div className="ray" />
-            <div className="stage-badge">{step.step}</div>
-            <div className="text">{step.metric}</div>
-            <div className="card-title">{step.title}</div>
-            <div className="card-subtitle">{step.subtitle}</div>
-            <div className="line topl" />
-            <div className="line leftl" />
-            <div className="line bottoml" />
-            <div className="line rightl" />
+            <div className="logo">
+              <span className="circle circle1" />
+              <span className="circle circle2" />
+              <span className="circle circle3" />
+              <span className="circle circle4" />
+              <span className="circle circle5">
+                <span className="circle-step">{String(step.stepNum).padStart(2, '0')}</span>
+              </span>
+            </div>
+            <div className="glass" />
+            <div className="content">
+              <span className="stage-badge">{step.step}</span>
+              <span className="title">{step.title}</span>
+              <span className="text">{step.description}</span>
+            </div>
+            <div className="bottom">
+              <span className="metric-pill">{step.metric}</span>
+              <div className="view-more">
+                <span>{step.subtitle}</span>
+                <svg className="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </div>
+            </div>
           </div>
         </div>
-      </StyledCardWrapper>
+      </StyledWrapper>
     </motion.div>
   );
 };
@@ -305,41 +386,49 @@ const OrbitalCard: React.FC<OrbitalCardProps> = ({
 export const RagFlowchartSection: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({
-    radius: 390,
-    cardScale: 1,
+    radiusX: 380,
+    radiusY: 240,
+    cardScale: 0.74,
     isMobile: false,
   });
 
-  // Measure and adapt circle radius based on viewport
+  // Measure and adapt elliptical orbit so cards have wide horizontal breathing room
+  // and GUARANTEED vertical clearance so the bottom card (Security Gate) is NEVER cut off
   useEffect(() => {
     const handleResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isMob = w < 768;
 
-      const minDim = Math.min(w, h);
-      let rad = 390;
-      let scale = 1;
-
       if (isMob) {
-        rad = Math.max(135, Math.min(w * 0.34, h * 0.28));
-        scale = Math.max(0.55, w / 720);
-      } else if (minDim < 850) {
-        rad = Math.max(260, minDim * 0.34);
-        scale = Math.max(0.72, minDim / 1150);
-      } else if (minDim < 1050) {
-        rad = Math.max(320, minDim * 0.36);
-        scale = Math.max(0.85, minDim / 1250);
+        const scale = Math.max(0.42, Math.min(0.56, w / 640));
+        const halfCardHeight = 135 * scale;
+        // Guaranteed >= 28px clearance from top and bottom
+        const maxSafeRadiusY = Math.floor(h / 2 - halfCardHeight - 28);
+        const radY = Math.max(110, Math.min(170, maxSafeRadiusY));
+        const radX = Math.max(120, Math.min(Math.floor(w * 0.38), 190));
+        setDimensions({
+          radiusX: radX,
+          radiusY: radY,
+          cardScale: Number(scale.toFixed(2)),
+          isMobile: true,
+        });
       } else {
-        rad = 410;
-        scale = 1;
-      }
+        // Adapt scale to window proportions
+        const scale = Math.min(0.76, Math.max(0.62, Math.min(w / 1450, h / 960)));
+        const halfCardHeight = 135 * scale;
+        // Guaranteed >= 48px clearance from top and bottom so Security Gate is NEVER cut off
+        const maxSafeRadiusY = Math.floor(h / 2 - halfCardHeight - 48);
+        const radY = Math.max(170, Math.min(270, maxSafeRadiusY));
+        const radX = Math.min(440, Math.max(320, Math.floor(w * 0.28)));
 
-      setDimensions({
-        radius: rad,
-        cardScale: scale,
-        isMobile: isMob,
-      });
+        setDimensions({
+          radiusX: radX,
+          radiusY: radY,
+          cardScale: Number(scale.toFixed(2)),
+          isMobile: false,
+        });
+      }
     };
 
     handleResize();
@@ -347,32 +436,37 @@ export const RagFlowchartSection: React.FC = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Track scroll through the 350vh runway
+  // Track scroll through extended 480vh runway for generous unhurried viewing
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ['start start', 'end end'],
   });
 
+  const astronautOpacity = useTransform(scrollYProgress, [0, 0.03, 1], [1, 1, 1]);
+  const astronautScale = useTransform(scrollYProgress, [0, 0.03, 1], [1, 1, 1]);
+  const ringOpacity = useTransform(scrollYProgress, [0, 0.04, 1], [0.3, 0.6, 0.6]);
+
   return (
     <div
       ref={containerRef}
-      className="relative w-full bg-[#08080a] text-white"
-      style={{ height: '360vh' }}
+      className="relative w-full text-white"
+      style={{
+        height: '480vh',
+        background: 'radial-gradient(circle at 50% 50%, #111115 0%, #0b0b0e 45%, #08080a 100%)',
+      }}
     >
       {/* Sticky Fullscreen Stage */}
       <div className="sticky top-0 h-screen w-full flex items-center justify-center overflow-hidden">
         {/* Central Orbital Arena */}
         <div className="relative flex items-center justify-center w-full h-full">
-          {/* Faint Clean Orbital Guide Circle (No Shadow / No Glow) */}
-          <div
-            className="absolute rounded-full pointer-events-none border border-white/[0.06] border-dashed"
+          {/* Faint Clean Orbital Guide Ellipse (Guaranteed Dead Center) */}
+          <motion.div
             style={{
-              width: `${dimensions.radius * 2}px`,
-              height: `${dimensions.radius * 2}px`,
-              left: '50%',
-              top: '50%',
-              transform: 'translate(-50%, -50%)',
+              opacity: ringOpacity,
+              width: `${dimensions.radiusX * 2}px`,
+              height: `${dimensions.radiusY * 2}px`,
             }}
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none border border-white/[0.08] border-dashed"
           />
 
           {/* 8 Emerging Orbital Cards (Start Behind Astronaut at Center) */}
@@ -383,23 +477,25 @@ export const RagFlowchartSection: React.FC = () => {
               index={index}
               total={FLOW_STEPS.length}
               scrollYProgress={scrollYProgress}
-              radius={dimensions.radius}
+              radiusX={dimensions.radiusX}
+              radiusY={dimensions.radiusY}
               scaleFactor={dimensions.cardScale}
             />
           ))}
 
-          {/* Central 3D Floating Astronaut (Z-Index: 25 - Cards Emerge From Behind Him) */}
+          {/* Central 3D Floating Astronaut (Guaranteed 100% Dead Center) */}
           <div
-            className="absolute z-25 pointer-events-none select-none flex flex-col items-center justify-center"
-            style={{
-              left: '50%',
-              top: '50%',
-              transform: 'translate(-50%, -50%)',
-            }}
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-25 pointer-events-none select-none flex items-center justify-center"
           >
-            <div className="relative flex items-center justify-center">
-              <Loader size={Math.round(270 * dimensions.cardScale)} />
-            </div>
+            <motion.div
+              style={{
+                opacity: astronautOpacity,
+                scale: astronautScale,
+              }}
+              className="flex items-center justify-center"
+            >
+              <Loader size={Math.round(210 * dimensions.cardScale)} />
+            </motion.div>
           </div>
         </div>
       </div>

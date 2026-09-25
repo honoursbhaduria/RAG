@@ -308,23 +308,25 @@ export default function App() {
         </section>
 
         {/* 2. Trust Strip with LogoLoop */}
-        <section className="py-12 md:py-16 px-4 md:px-margin border-t border-line/30 max-w-[1728px] mx-auto flex flex-col items-center bg-page-bg relative z-0 overflow-hidden">
-          <p className="font-label text-xs uppercase tracking-[0.2em] text-muted mb-8 text-center font-medium">
-            Engineered with production-grade AI infrastructure
-          </p>
-          <div className="w-full overflow-hidden">
-            <LogoLoop
-              logos={partnerLogos}
-              speed={60}
-              direction="left"
-              logoHeight={36}
-              gap={72}
-              hoverSpeed={0}
-              scaleOnHover
-              fadeOut
-              fadeOutColor="#FAF9F5"
-              ariaLabel="Partner brand logos"
-            />
+        <section className="w-full bg-page-bg relative z-10 overflow-hidden">
+          <div className="pt-10 sm:pt-14 md:pt-16 pb-12 sm:pb-16 md:pb-20 px-4 md:px-margin max-w-[1728px] mx-auto flex flex-col items-center">
+            <p className="font-label text-xs uppercase tracking-[0.2em] text-muted mb-8 text-center font-medium">
+              Engineered with production-grade AI infrastructure
+            </p>
+            <div className="w-full overflow-hidden">
+              <LogoLoop
+                logos={partnerLogos}
+                speed={60}
+                direction="left"
+                logoHeight={36}
+                gap={72}
+                hoverSpeed={0}
+                scaleOnHover
+                fadeOut
+                fadeOutColor="#FAF9F5"
+                ariaLabel="Partner brand logos"
+              />
+            </div>
           </div>
         </section>
 
