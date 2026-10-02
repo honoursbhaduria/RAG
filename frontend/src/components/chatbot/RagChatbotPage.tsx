@@ -74,8 +74,13 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showGraphModal, setShowGraphModal] = useState(false);
 
-  // Sidebar Toggle & Responsive State
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Sidebar Toggle & Responsive State (default closed on mobile/tablet)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 1024;
+    }
+    return false;
+  });
 
   // Settings State
   const [persona, setPersona] = useState('Enterprise Architect');

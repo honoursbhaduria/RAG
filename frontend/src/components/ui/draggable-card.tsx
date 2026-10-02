@@ -79,10 +79,19 @@ export const DraggableCardBody = ({
     mouseY.set(0);
   };
 
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < 768);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+
   return (
     <motion.div
       ref={cardRef}
-      drag
+      drag={!isMobile}
       dragConstraints={constraints}
       dragElastic={0.08}
       dragMomentum={true}
@@ -97,15 +106,16 @@ export const DraggableCardBody = ({
         mouseY.set(0);
       }}
       style={{
-        rotateX,
-        rotateY,
+        rotateX: isMobile ? 0 : rotateX,
+        rotateY: isMobile ? 0 : rotateY,
+        touchAction: isMobile ? "pan-y" : "none",
         zIndex: isDragging ? 60 : 10,
         willChange: "transform",
       }}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        "relative min-h-[340px] w-72 sm:w-80 overflow-hidden rounded-2xl border border-neutral-300/80 dark:border-neutral-700/80 bg-white/95 p-5 shadow-xl dark:bg-[#1c1c1f]/95 cursor-grab active:cursor-grabbing transition-shadow",
+        "relative min-h-[300px] sm:min-h-[340px] w-[260px] sm:w-72 md:w-80 overflow-hidden rounded-2xl border border-neutral-300/80 dark:border-neutral-700/80 bg-white/95 p-4 sm:p-5 shadow-xl dark:bg-[#1c1c1f]/95 cursor-grab active:cursor-grabbing transition-shadow",
         isDragging && "shadow-2xl scale-[1.03]",
         className
       )}

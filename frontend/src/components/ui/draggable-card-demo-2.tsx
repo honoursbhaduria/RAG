@@ -10,49 +10,49 @@ export default function DraggableCardDemo() {
       title: "StateGraph Reasoning Core",
       subtitle: "LangGraph Cyclic Planner",
       image: "/images/draggable/node1-stategraph.jpg",
-      className: "absolute top-10 left-[4%] sm:left-[8%] rotate-[-4deg]",
+      className: "absolute top-6 left-[2%] sm:left-[8%] rotate-[-4deg] scale-[0.78] sm:scale-100 origin-top-left",
     },
     {
       step: "NODE 02",
       title: "Semantic Knowledge Mesh",
       subtitle: "Qdrant Hybrid Vectors",
       image: "/images/draggable/node2-knowledge-mesh.jpg",
-      className: "absolute top-12 right-[4%] sm:right-[8%] rotate-[5deg]",
+      className: "absolute top-8 right-[2%] sm:right-[8%] rotate-[5deg] scale-[0.78] sm:scale-100 origin-top-right",
     },
     {
       step: "NODE 03",
       title: "Agentic Code Studio",
       subtitle: "Groq LPU Copilot",
       image: "/images/draggable/node3-code-copilot.jpg",
-      className: "absolute top-[280px] left-[10%] sm:left-[16%] rotate-[3deg]",
+      className: "absolute top-[250px] sm:top-[280px] left-[4%] sm:left-[16%] rotate-[3deg] scale-[0.78] sm:scale-100 origin-center",
     },
     {
       step: "NODE 04",
       title: "Neural Vector Accelerator",
       subtitle: "FlashRank CPU ONNX",
       image: "/images/draggable/node4-tensor-accelerator.jpg",
-      className: "absolute top-[290px] right-[10%] sm:right-[16%] rotate-[-5deg]",
+      className: "absolute top-[260px] sm:top-[290px] right-[4%] sm:right-[16%] rotate-[-5deg] scale-[0.78] sm:scale-100 origin-center",
     },
     {
       step: "NODE 05",
       title: "Zero-Trust Security Gate",
       subtitle: "NeMo Colang Shield",
       image: "/images/draggable/node5-guardrails-shield.jpg",
-      className: "absolute bottom-10 left-[6%] sm:left-[12%] rotate-[-2deg]",
+      className: "absolute bottom-6 left-[3%] sm:left-[12%] rotate-[-2deg] scale-[0.78] sm:scale-100 origin-bottom-left",
     },
     {
       step: "NODE 06",
       title: "Resilient Portkey Gateway",
       subtitle: "Sub-100ms LPU Inference",
       image: "/images/draggable/node6-api-gateway.jpg",
-      className: "absolute bottom-10 right-[6%] sm:right-[12%] rotate-[4deg]",
+      className: "absolute bottom-6 right-[3%] sm:right-[12%] rotate-[4deg] scale-[0.78] sm:scale-100 origin-bottom-right",
     },
   ];
 
   return (
     <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 md:px-8">
       {/* Movable Picture Box Container with Fine Art Rag Grain Finish */}
-      <DraggableCardContainer className="relative flex h-[880px] md:h-[940px] w-full items-center justify-center overflow-hidden rounded-[32px] border border-neutral-300/70 dark:border-neutral-800 bg-[#f4f2ea] dark:bg-[#151518] shadow-[inset_0_2px_30px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_2px_40px_rgba(0,0,0,0.5)] select-none">
+      <DraggableCardContainer className="relative flex h-[760px] sm:h-[880px] md:h-[940px] w-full items-center justify-center overflow-hidden rounded-[24px] sm:rounded-[32px] border border-neutral-300/70 dark:border-neutral-800 bg-[#f4f2ea] dark:bg-[#151518] shadow-[inset_0_2px_30px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_2px_40px_rgba(0,0,0,0.5)] select-none">
         {/* Fine Art Rag Paper / Tactile Grain Finish Overlay */}
         <div
           className="absolute inset-0 pointer-events-none opacity-45 mix-blend-overlay z-0"
