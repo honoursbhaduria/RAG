@@ -222,7 +222,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
   };
 
   // Max documents allowed per session
-  const MAX_SESSION_FILES = 5;
+  const MAX_SESSION_FILES = 3;
 
   // Handle Multi-file Document Upload via POST /upload
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -245,19 +245,49 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
     for (const file of selectedFiles) {
       formData.append('files', file);
     }
-    formData.append('session_id', activeThreadId);
+    // Capture the chat this upload belongs to, in case the user switches chats while it runs.
+    const uploadThreadId = activeThreadId;
+    formData.append('session_id', uploadThreadId);
 
     try {
-      const res = await fetch(`${BACKEND_URL}/upload`, {
+      // Background upload: the server answers at once with a job id and indexes the
+      // files on its own; we poll for the result. A single long request would be cut
+      // off by the proxy (~100 s) on slow free-tier CPUs and surface as a CORS error.
+      const res = await fetch(`${BACKEND_URL}/upload/async`, {
         method: 'POST',
         body: formData,
       });
-
       if (!res.ok) {
-        throw new Error(`Upload failed with status ${res.status}`);
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.detail || `Upload failed with status ${res.status}`);
+      }
+      let job = await res.json();
+
+      const started = Date.now();
+      let failedPolls = 0;
+      while (job.status !== 'done') {
+        if (Date.now() - started > 15 * 60 * 1000) {
+          throw new Error('Indexing is taking unusually long. Please try again.');
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+        const files = (job.files || []) as { filename: string; status?: string }[];
+        const doneCount = files.filter((f) => f.status !== 'queued' && f.status !== 'processing').length;
+        setUploadFeedback(`Indexing ${files.length} file(s)… ${doneCount}/${files.length} done`);
+        try {
+          const pr = await fetch(`${BACKEND_URL}/upload/jobs/${job.job_id}`);
+          if (pr.status === 404) throw new Error('The server restarted while indexing. Please upload again.');
+          if (!pr.ok) throw new Error(`status ${pr.status}`);
+          job = await pr.json();
+          failedPolls = 0;
+        } catch (pollErr) {
+          // Tolerate brief network blips; give up after ~30 s of consecutive failures.
+          if ((pollErr as Error).message.startsWith('The server restarted') || ++failedPolls > 12) {
+            throw pollErr;
+          }
+        }
       }
 
-      const data = await res.json();
+      const data = job.result || {};
 
       if (data.success) {
         const newDocs: DocumentItem[] = [];
@@ -283,7 +313,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
 
         setThreads((prev) =>
           prev.map((t) => {
-            if (t.id === activeThreadId) {
+            if (t.id === uploadThreadId) {
               const existing = t.activeDocuments || [];
               const combined = [...existing];
               for (const nd of newDocs) {
@@ -550,7 +580,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-neutral-400">
-                Attached Files ({(activeThread.activeDocuments || []).length}/5)
+                Attached Files ({(activeThread.activeDocuments || []).length}/{MAX_SESSION_FILES})
               </span>
               {(activeThread.activeDocuments || []).length > 0 && (
                 <button
@@ -597,7 +627,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
             )}
 
             {/* Upload Dropzone / Button */}
-            {(activeThread.activeDocuments || []).length < 5 ? (
+            {(activeThread.activeDocuments || []).length < MAX_SESSION_FILES ? (
               <div
                 onClick={() => fileInputRef.current?.click()}
                 className={`p-3 rounded-xl border border-dashed border-neutral-700/80 hover:border-neutral-500 bg-[#15151a] hover:bg-[#191920] cursor-pointer transition-colors text-center ${
@@ -622,7 +652,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
             ) : (
               <div className="p-2.5 rounded-xl border border-neutral-800 bg-[#141418] text-center">
                 <p className="text-[10px] font-mono text-amber-400/90">
-                  Maximum 5 files reached for this chat.
+                  Maximum {MAX_SESSION_FILES} files reached for this chat.
                 </p>
               </div>
             )}
@@ -1077,11 +1107,11 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
                   {/* File Upload Trigger */}
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={(activeThread.activeDocuments || []).length >= 5}
+                    disabled={(activeThread.activeDocuments || []).length >= MAX_SESSION_FILES}
                     className="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-mono bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer border border-neutral-700/60 shrink-0 flex items-center gap-1"
                     title={
-                      (activeThread.activeDocuments || []).length >= 5
-                        ? 'Maximum 5 files reached'
+                      (activeThread.activeDocuments || []).length >= MAX_SESSION_FILES
+                        ? `Maximum ${MAX_SESSION_FILES} files reached`
                         : 'Upload Documents (PDF, DOCX, TXT, MD, PYTHON, SQL)'
                     }
                   >

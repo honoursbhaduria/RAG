@@ -30,14 +30,14 @@ const PIPELINE_STAGES: PipelineStage[] = [
     badge: 'INGESTION & SESSION ISOLATION',
     title: 'Multi-File Ingestion & Chat Partitioning',
     summary:
-      'Accepts up to 5 documents per chat session (PDF, DOCX, TXT, MD, Python, SQL, HTML). Automatically tags vectors with the active session_id to guarantee zero cross-chat context leakage.',
+      'Accepts up to 3 documents per chat session (PDF, DOCX, TXT, MD, Python, SQL, HTML). Automatically tags vectors with the active session_id to guarantee zero cross-chat context leakage.',
     details: [
       'Multi-format parsers extract raw text, normalize encodings, and preserve code block structure.',
       'Strict session partitioning guarantees documents uploaded in one chat are strictly inaccessible in another.',
       'Granular document removal (DELETE /session/{id}/documents/{file}) and total session clear purges vectors on demand.',
     ],
     specs: [
-      { label: 'File Capacity', val: 'Up to 5 files per chat session' },
+      { label: 'File Capacity', val: 'Up to 3 files per chat session' },
       { label: 'Supported Formats', val: 'PDF, DOCX, TXT, MD, PY, SQL, HTML' },
       { label: 'Context Isolation', val: '100% Partitioned by session_id' },
     ],

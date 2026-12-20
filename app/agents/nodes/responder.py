@@ -40,7 +40,7 @@ def generate_node(state: AgentState):
             content = (
                 "### 📂 No Files Currently Saved in this Chat\n\n"
                 "There are no documents attached to this chat session yet.\n\n"
-                "You can upload up to **5 documents** (PDF, Word, PPTX, TXT, Markdown, Python, CSV, SQL, etc.) using the upload button or dropzone to chat with your files."
+                "You can upload up to **3 documents** (PDF, Word, PPTX, TXT, Markdown, Python, CSV, SQL, etc.) using the upload button or dropzone to chat with your files."
             )
         return {
             "final_answer": content,

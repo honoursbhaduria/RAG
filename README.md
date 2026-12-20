@@ -152,7 +152,7 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
 ```
 
 1. **Session Quota Verification**:
-   - The user can select between 1 and 5 files simultaneously (`.pdf`, `.docx`, `.pptx`, `.txt`, `.md`, `.py`, `.csv`, `.html`, `.sql`, etc.).
+   - The user can select between 1 and 3 files (max 3 per chat) (`.pdf`, `.docx`, `.pptx`, `.txt`, `.md`, `.py`, `.csv`, `.html`, `.sql`, etc.).
    - The backend validates the existing count in `SESSION_ACTIVE_DOCS[session_id]`. If `current_count + incoming_files > 5`, the upload is rejected with a descriptive error before allocating system memory.
 2. **Multi-Stage Security Clearance**:
    - **Fast-Path Regex Scanners**: Pre-scans raw file content for overt prompt injection phrases, jailbreaks (`"ignore all previous instructions"`, `"you are now DAN"`), XSS tags (`<script>`, `javascript:`, DOM manipulation), reverse shells (`nc -e`, `curl | bash`), and destructive commands (`rm -rf /`).
@@ -355,7 +355,9 @@ The backend exposes an interactive OpenAPI Swagger UI at `GET /api/docs`.
 | Method | Endpoint | Description | Key Request / Response Parameters |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/query` | Executes the LangGraph RAG reasoning cycle with memory and reranking. | **Body**: `{ q, thread_id, persona, system_prompt, temperature, top_k, filenames }`<br>**Response**: `{ answer, thought_process, status, sources, active_documents }` |
-| `POST` | `/upload` | Ingests 1 to 5 documents with injection checks, chunking, and dual storage. | **Form**: `files` (multipart), `session_id`<br>**Response**: `{ success, status, safe, chunks_count, points_indexed, files }` |
+| `POST` | `/upload` | Ingests 1 to 3 documents and waits for indexing (synchronous; for scripts and Swagger). | **Form**: `files` (multipart), `session_id`<br>**Response**: `{ success, status, safe, chunks_count, points_indexed, files }` |
+| `POST` | `/upload/async` | Accepts 1 to 3 documents and returns a `job_id` at once; indexing runs in the background (used by the web app, avoids proxy timeouts). | **Form**: `files` (multipart), `session_id`<br>**Response** (202): `{ job_id, status, files }` |
+| `GET` | `/upload/jobs/{job_id}` | Status of a background upload: `queued` → `processing` → `done`, with per-file results. | **Path**: `job_id`<br>**Response**: `{ job_id, status, files, result }` |
 | `GET` | `/session/{session_id}/documents` | Lists all documents attached to an active chat session. | **Path**: `session_id`<br>**Response**: Array of document metadata records. |
 | `DELETE` | `/session/{session_id}/documents/{filename}` | Removes a specific document and purges its vectors and metadata from Neon Postgres (pgvector). | **Path**: `session_id`, `filename`<br>**Response**: Deletion status. |
 | `DELETE` | `/session/{session_id}/documents` | Clears all documents and vector embeddings for a chat session. | **Path**: `session_id`<br>**Response**: Clearance confirmation. |

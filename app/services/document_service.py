@@ -9,7 +9,7 @@ from app.config import settings
 from app.guardrails.rails import guard
 from app.ingestion.chunking.splitter import chunk_text
 from app.services.retrieval.embedding import embed_documents_with_fallback
-from app.services.retrieval.vector_store import upsert_chunks
+from app.services.retrieval.vector_store import upsert_chunks, delete_document_chunks
 from app.ingestion.processor import save_processed_locally
 
 # Known malicious prompt injection, jailbreak, and policy evasion signatures
@@ -149,12 +149,46 @@ def validate_document_safety(content: str, filename: str) -> tuple[bool, str | N
         return True, None
 
 
+# Upper bound per file so one huge document can't occupy the single ingestion
+# worker for a very long time on a small CPU (~1500 chars per chunk).
+MAX_CHUNKS_PER_FILE = int(os.getenv("MAX_CHUNKS_PER_FILE", "200"))
+
+TEXT_EXTENSIONS = {
+    "txt", "md", "markdown", "rst", "csv", "tsv", "json", "yaml", "yml", "toml", "ini", "cfg", "conf",
+    "xml", "log", "py", "js", "ts", "tsx", "jsx", "java", "go", "rs", "c", "h", "cpp", "hpp", "cs",
+    "rb", "php", "sh", "bash", "sql", "kt", "swift", "scala", "r", "tex",
+}
+DOCUMENT_EXTENSIONS = {"pdf", "html", "htm", "docx", "pptx"}
+SUPPORTED_EXTENSIONS = TEXT_EXTENSIONS | DOCUMENT_EXTENSIONS
+
+
+class UnsupportedFileError(ValueError):
+    pass
+
+
+def _looks_binary(data: bytes) -> bool:
+    """Heuristic: NUL bytes or many control characters in the first 8 KB mean binary."""
+    sample = data[:8192]
+    if not sample:
+        return False
+    if b"\x00" in sample:
+        return True
+    control = sum(1 for b in sample if b < 32 and b not in (9, 10, 12, 13))
+    return control / len(sample) > 0.05
+
+
 def parse_uploaded_file(file_bytes: bytes, filename: str) -> str:
     """
     Extracts text from uploaded file bytes according to file type.
     Supports PDF, HTML, plain text, Markdown, Python, JSON, CSV, YAML, Shell, SQL, DOCX.
     """
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "txt"
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise UnsupportedFileError(
+            f"Unsupported file type '.{ext}'. Upload PDF, DOCX, PPTX, HTML, or a text/code file."
+        )
+    if ext in TEXT_EXTENSIONS and _looks_binary(file_bytes):
+        raise UnsupportedFileError(f"'{filename}' looks like a binary file, not text.")
 
     with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
         tmp.write(file_bytes)
@@ -201,10 +235,18 @@ def ingest_document_to_rag(
         chunks = chunk_text(full_text)
         if not chunks:
             raise ValueError(f"Document '{filename}' yielded no text chunks after parsing.")
+        truncated = len(chunks) > MAX_CHUNKS_PER_FILE
+        if truncated:
+            logfire.warning(
+                "{fn}: {n} chunks, indexing only the first {cap}", fn=filename, n=len(chunks), cap=MAX_CHUNKS_PER_FILE
+            )
+            chunks = chunks[:MAX_CHUNKS_PER_FILE]
 
         # Dual vector embedding (Gemini 3072-d with local 384-d fallback)
         embedded = embed_documents_with_fallback(chunks)
 
+        # Re-uploading the same file replaces its chunks instead of duplicating them.
+        delete_document_chunks(filename, session_id or "")
         n_indexed = upsert_chunks(
             chunks, embedded, source=filename, source_type=source_type, session_id=session_id
         )
@@ -228,6 +270,7 @@ def ingest_document_to_rag(
             "chunks_count": len(chunks),
             "points_indexed": n_indexed,
             "preview": preview,
+            "truncated": truncated,
         }
 
 
@@ -257,7 +300,27 @@ def process_and_ingest_uploaded_file(
     except Exception:
         pass
 
-    text = parse_uploaded_file(file_bytes, filename)
+    try:
+        text = parse_uploaded_file(file_bytes, filename)
+    except UnsupportedFileError as e:
+        return {
+            "success": False,
+            "status": "unsupported",
+            "safe": True,
+            "filename": filename,
+            "session_id": session_id,
+            "reason": str(e),
+        }
+    except Exception as e:
+        logfire.warning("Parsing failed for {fn}: {err}", fn=filename, err=str(e))
+        return {
+            "success": False,
+            "status": "error",
+            "safe": True,
+            "filename": filename,
+            "session_id": session_id,
+            "reason": f"Could not read '{filename}': the file may be corrupted or password-protected.",
+        }
     if not text or not text.strip():
         return {
             "success": False,
@@ -294,6 +357,7 @@ def process_and_ingest_uploaded_file(
             "preview": res.get("preview", ""),
             "guardrail_status": "Verified Safe (NeMo Guardrails & Injection Scanners passed)",
             "message": f"File '{filename}' passed safety guardrails and is indexed into Enterprise RAG ({res['chunks_count']} chunks)."
+            + (f" Only the first {MAX_CHUNKS_PER_FILE} chunks were indexed (file is very long)." if res.get("truncated") else "")
         }
     except Exception as e:
         logfire.error(f"Error ingesting document '{filename}': {e}")

@@ -4,6 +4,7 @@
 # ============================================================
 import logfire
 import os
+import time
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -24,7 +25,7 @@ if langsmith_key:
     os.environ["LANGCHAIN_ENDPOINT"] = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
 
 # Now safe to import app modules - logfire is already active
-from fastapi import FastAPI, Response, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from app.config import settings
@@ -110,6 +111,8 @@ def redirect_to_api_docs():
 class QueryRequest(BaseModel):
     q: str = Field(
         ...,
+        min_length=1,
+        max_length=8000,
         description="The question or technical query for the enterprise knowledge base.",
         example="What is SRIOV and how is it used in networking?"
     )
@@ -251,7 +254,8 @@ def get_graph_image():
         return {"error": f"Could not generate graph image: {e}"}
     
     
-MAX_SESSION_DOCUMENTS = 5
+MAX_SESSION_DOCUMENTS = int(os.getenv("MAX_SESSION_DOCUMENTS", "3"))
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
 SESSION_ACTIVE_DOCS: dict[str, list[dict]] = {}
 
 
@@ -276,8 +280,13 @@ def query(request: QueryRequest):
     Executes the LangGraph RAG flow with memory using a POST request.
     Retrieval is strictly isolated to the specified thread_id / session_id.
     """
-    q = request.q
+    q = request.q.strip()
+    if not q:
+        raise HTTPException(status_code=422, detail="Query 'q' must not be empty.")
     thread_id = request.thread_id or "default_user"
+    # Clamp tuning knobs: a huge top_k would pull thousands of chunks into RAM.
+    request.top_k = max(1, min(int(request.top_k or 5), 20))
+    request.temperature = max(0.0, min(float(request.temperature if request.temperature is not None else 0.1), 1.0))
 
     # Strictly resolve active uploaded documents for this session (zero cross-chat leakage)
     session_docs = SESSION_ACTIVE_DOCS.get(thread_id)
@@ -434,155 +443,218 @@ class UploadFileResponse(BaseModel):
     total_active_documents: Optional[int] = Field(None, description="Total active files currently attached to this chat session")
 
 
+# ── Upload pipeline ─────────────────────────────────────────────────────────────
+# All ingestion runs on ONE worker thread: files are embedded one at a time, so
+# concurrent uploads can't stack model memory on a 512 MB instance, and the event
+# loop stays free for queries and health checks.
+import asyncio
+import uuid as _uuid
+from concurrent.futures import ThreadPoolExecutor
+
+INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest")
+UPLOAD_JOBS: dict[str, dict] = {}
+MAX_UPLOAD_JOBS = 200  # oldest finished jobs are dropped beyond this
+
+
+def _ingest_one(content: bytes, filename: str, session_key: str) -> dict:
+    """Parse, guard, embed and index one file, then record it on the session."""
+    result = process_and_ingest_uploaded_file(content, filename, session_id=session_key)
+    if result.get("success"):
+        docs = SESSION_ACTIVE_DOCS.setdefault(session_key, [])
+        entry = {
+            "filename": filename,
+            "chunks_count": result.get("chunks_count", 0),
+            "points_indexed": result.get("points_indexed", 0),
+            "preview": result.get("preview", ""),
+        }
+        idx = next((i for i, d in enumerate(docs) if d.get("filename") == filename), None)
+        if idx is None:
+            docs.append(entry)
+        else:
+            docs[idx] = entry
+        save_session_document(
+            session_id=session_key,
+            filename=filename,
+            chunks_count=entry["chunks_count"],
+            points_indexed=entry["points_indexed"],
+            preview=entry["preview"],
+            file_type=filename.rsplit(".", 1)[-1].lower() if "." in filename else "txt",
+        )
+    return result
+
+
+def _session_docs(session_key: str) -> list[dict]:
+    docs = SESSION_ACTIVE_DOCS.get(session_key)
+    if not docs:
+        docs = db_get_session_documents(session_key) or []
+        SESSION_ACTIVE_DOCS[session_key] = docs
+    return docs
+
+
+def _pending_filenames(session_key: str) -> set[str]:
+    return {
+        f["filename"]
+        for j in UPLOAD_JOBS.values()
+        if j["session_id"] == session_key and j["status"] in ("queued", "processing")
+        for f in j["files"]
+        if f.get("status") in ("queued", "processing")
+    }
+
+
+async def _read_and_check(
+    files: Optional[List[UploadFile]], file: Optional[UploadFile], session_key: str
+) -> tuple[list[tuple[str, bytes]], list[dict], Optional[str]]:
+    """Collect files, enforce the per-chat limit and size cap.
+    Returns (accepted [(name, bytes)], rejected results, limit_error)."""
+    incoming: List[UploadFile] = []
+    if files:
+        incoming.extend(f for f in files if f and f.filename)
+    if file and file.filename and file not in incoming:
+        incoming.append(file)
+    if not incoming:
+        return [], [], "No valid files provided for upload."
+
+    existing = {d.get("filename") for d in _session_docs(session_key)} | _pending_filenames(session_key)
+    new_names = {u.filename for u in incoming} - existing  # re-uploads replace, so don't count
+    if len(existing) + len(new_names) > MAX_SESSION_DOCUMENTS:
+        return [], [], (
+            f"Limit reached: a chat can hold at most {MAX_SESSION_DOCUMENTS} documents. "
+            f"This chat has {len(existing)}; remove one before adding more."
+        )
+
+    accepted, rejected = [], []
+    for u in incoming:
+        content = await u.read(MAX_UPLOAD_BYTES + 1)  # never read more than the cap
+        if len(content) > MAX_UPLOAD_BYTES:
+            rejected.append({
+                "success": False, "status": "too_large", "safe": True,
+                "filename": u.filename, "session_id": session_key,
+                "reason": f"'{u.filename}' is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+            })
+        else:
+            accepted.append((u.filename, content))
+    return accepted, rejected, None
+
+
+def _summarize(session_key: str, results: list[dict]) -> dict:
+    ok = [r for r in results if r.get("success")]
+    names = ", ".join(r.get("filename", "") for r in results)
+    total_chunks = sum(r.get("chunks_count") or 0 for r in ok)
+    base = {
+        "filename": names,
+        "session_id": session_key,
+        "files": results,
+        "total_active_documents": len(SESSION_ACTIVE_DOCS.get(session_key, [])),
+    }
+    if ok and len(ok) == len(results):
+        return {**base, "success": True, "status": "indexed", "safe": True,
+                "chunks_count": total_chunks,
+                "points_indexed": sum(r.get("points_indexed") or 0 for r in ok),
+                "preview": ok[0].get("preview"),
+                "guardrail_status": "Verified Safe (Guardrails, SQL & Script Scanners passed)",
+                "message": f"Indexed {len(ok)} file(s) into this chat ({total_chunks} chunks)."}
+    if ok:
+        return {**base, "success": True, "status": "partial", "safe": True,
+                "chunks_count": total_chunks,
+                "points_indexed": sum(r.get("points_indexed") or 0 for r in ok),
+                "preview": ok[0].get("preview"),
+                "guardrail_status": "Partial (some files rejected)",
+                "message": f"Indexed {len(ok)} file(s); {len(results) - len(ok)} rejected."}
+    first = results[0] if results else {}
+    reason = first.get("reason", "Files failed safety checks.")
+    return {**base, "success": False, "status": first.get("status", "blocked"),
+            "safe": first.get("safe", False), "reason": reason, "message": reason}
+
+
 @app.post(
     "/upload",
     response_model=UploadFileResponse,
     tags=["Ingestion & Guardrails"],
-    summary="Upload Document(s) with Guardrails Validation & RAG Ingestion",
-    description="Validates uploaded documents against NeMo Guardrails, SQL/script injection attacks, chunks content, embeds using dual vectors, and indexes into pgvector (Neon) with session isolation."
+    summary="Upload Document(s) and wait for indexing (synchronous)",
+    description="Validates, chunks, embeds and indexes documents into pgvector, then returns. "
+                "Large uploads can exceed proxy timeouts (~100 s); browsers should use POST /upload/async.",
 )
 async def upload_document(
     files: Optional[List[UploadFile]] = File(None),
     file: Optional[UploadFile] = File(None),
-    session_id: Optional[str] = Form(None)
+    session_id: Optional[str] = Form(None),
 ):
-    """
-    Upload one or multiple documents (PDF, TXT, MD, Python, JSON, HTML, etc.).
-    Enforces a strict limit of up to 5 documents per chat session.
-    Every file systematically undergoes parsing, injection checks, chunking, dual embedding, and pgvector storage.
-    """
     session_key = session_id or "default_user"
-    if session_key not in SESSION_ACTIVE_DOCS:
-        SESSION_ACTIVE_DOCS[session_key] = []
+    accepted, rejected, limit_error = await _read_and_check(files, file, session_key)
+    if limit_error:
+        return {"success": False, "status": "blocked", "safe": True, "filename": "",
+                "session_id": session_key, "reason": limit_error, "message": limit_error,
+                "files": [], "total_active_documents": len(_session_docs(session_key))}
+    loop = asyncio.get_running_loop()
+    results = list(rejected)
+    for name, content in accepted:
+        results.append(await loop.run_in_executor(INGEST_EXECUTOR, _ingest_one, content, name, session_key))
+    return _summarize(session_key, results)
 
-    # Gather incoming files
-    incoming_files: List[UploadFile] = []
-    if files:
-        incoming_files.extend([f for f in files if f.filename])
-    if file and file.filename and file not in incoming_files:
-        incoming_files.append(file)
 
-    if not incoming_files:
-        return {
-            "success": False,
-            "status": "empty",
-            "safe": False,
-            "filename": "",
-            "session_id": session_key,
-            "reason": "No valid files provided for upload.",
-            "files": [],
-            "total_active_documents": len(SESSION_ACTIVE_DOCS[session_key]),
-        }
+def _run_job(job_id: str, items: list[tuple[str, bytes]]):
+    job = UPLOAD_JOBS[job_id]
+    job["status"] = "processing"
+    for i, (name, content) in enumerate(items):
+        job["files"][i]["status"] = "processing"
+        try:
+            res = _ingest_one(content, name, job["session_id"])
+        except Exception as e:
+            logfire.error("Upload job {job} failed on {fn}: {err}", job=job_id, fn=name, err=str(e))
+            res = {"success": False, "status": "error", "safe": True, "filename": name,
+                   "session_id": job["session_id"], "reason": f"Ingestion failed: {e}"}
+        job["files"][i] = res
+    job["result"] = _summarize(job["session_id"], job["rejected"] + job["files"])
+    job["status"] = "done"
+    job["finished_at"] = time.time()
 
-    # Enforce session document limit (Max 5 documents per chat)
-    current_count = len(SESSION_ACTIVE_DOCS[session_key])
-    if current_count + len(incoming_files) > MAX_SESSION_DOCUMENTS:
-        err_msg = (
-            f"Limit exceeded: Chat session already has {current_count} document(s). "
-            f"Uploading {len(incoming_files)} more would exceed the limit of {MAX_SESSION_DOCUMENTS} per chat. "
-            f"Please remove existing documents before uploading more."
-        )
-        return {
-            "success": False,
-            "status": "blocked",
-            "safe": False,
-            "filename": incoming_files[0].filename,
-            "session_id": session_key,
-            "reason": err_msg,
-            "message": err_msg,
-            "files": [],
-            "total_active_documents": current_count,
-        }
 
-    processed_results = []
-    total_chunks = 0
-    total_points = 0
-    first_preview = None
+@app.post(
+    "/upload/async",
+    tags=["Ingestion & Guardrails"],
+    summary="Upload Document(s) in the background",
+    description="Accepts the files immediately and returns a job_id; poll GET /upload/jobs/{job_id} "
+                "until status is 'done'. Avoids proxy timeouts on slow free-tier CPUs.",
+    status_code=202,
+)
+async def upload_document_async(
+    files: Optional[List[UploadFile]] = File(None),
+    file: Optional[UploadFile] = File(None),
+    session_id: Optional[str] = Form(None),
+):
+    session_key = session_id or "default_user"
+    accepted, rejected, limit_error = await _read_and_check(files, file, session_key)
+    if limit_error:
+        raise HTTPException(status_code=409, detail=limit_error)
 
-    for upload in incoming_files:
-        content = await upload.read()
-        result = process_and_ingest_uploaded_file(content, upload.filename, session_id=session_key)
-        processed_results.append(result)
+    # Drop the oldest finished jobs so the job table can't grow without bound.
+    finished = sorted((j for j in UPLOAD_JOBS.values() if j["status"] == "done"), key=lambda j: j["finished_at"])
+    for old in finished[: max(0, len(UPLOAD_JOBS) - MAX_UPLOAD_JOBS)]:
+        UPLOAD_JOBS.pop(old["job_id"], None)
 
-        if result.get("success"):
-            # Upsert into session active docs list
-            existing_idx = next(
-                (i for i, d in enumerate(SESSION_ACTIVE_DOCS[session_key]) if d.get("filename") == upload.filename),
-                None
-            )
-            doc_entry = {
-                "filename": upload.filename,
-                "chunks_count": result.get("chunks_count", 0),
-                "points_indexed": result.get("points_indexed", 0),
-                "preview": result.get("preview", ""),
-            }
-            if existing_idx is not None:
-                SESSION_ACTIVE_DOCS[session_key][existing_idx] = doc_entry
-            else:
-                SESSION_ACTIVE_DOCS[session_key].append(doc_entry)
+    job_id = _uuid.uuid4().hex
+    job = {
+        "job_id": job_id,
+        "session_id": session_key,
+        "status": "queued" if accepted else "done",
+        "files": [{"filename": n, "status": "queued"} for n, _ in accepted],
+        "rejected": rejected,
+        "created_at": time.time(),
+        "finished_at": time.time(),
+        "result": None if accepted else _summarize(session_key, rejected),
+    }
+    UPLOAD_JOBS[job_id] = job
+    if accepted:
+        INGEST_EXECUTOR.submit(_run_job, job_id, accepted)
+    return {k: job[k] for k in ("job_id", "session_id", "status", "files", "result")}
 
-            # Persist to database (Neon Postgres or SQLite)
-            save_session_document(
-                session_id=session_key,
-                filename=upload.filename,
-                chunks_count=result.get("chunks_count", 0),
-                points_indexed=result.get("points_indexed", 0),
-                preview=result.get("preview", ""),
-                file_type=upload.filename.split(".")[-1].lower() if "." in upload.filename else "txt"
-            )
 
-            total_chunks += result.get("chunks_count", 0)
-            total_points += result.get("points_indexed", 0)
-            if not first_preview:
-                first_preview = result.get("preview")
-
-    all_success = all(r.get("success") for r in processed_results)
-    any_success = any(r.get("success") for r in processed_results)
-    first_failure = next((r for r in processed_results if not r.get("success")), None)
-    filenames_str = ", ".join([u.filename for u in incoming_files])
-
-    if all_success:
-        return {
-            "success": True,
-            "status": "indexed",
-            "safe": True,
-            "filename": filenames_str,
-            "session_id": session_key,
-            "chunks_count": total_chunks,
-            "points_indexed": total_points,
-            "preview": first_preview,
-            "guardrail_status": "Verified Safe (NeMo Guardrails, SQL & Script Scanners passed)",
-            "message": f"Successfully indexed {len(incoming_files)} file(s) into chat session ({total_chunks} chunks).",
-            "files": processed_results,
-            "total_active_documents": len(SESSION_ACTIVE_DOCS[session_key]),
-        }
-    elif any_success:
-        return {
-            "success": True,
-            "status": "partial",
-            "safe": True,
-            "filename": filenames_str,
-            "session_id": session_key,
-            "chunks_count": total_chunks,
-            "points_indexed": total_points,
-            "preview": first_preview,
-            "guardrail_status": "Partial (Some files rejected by security checks)",
-            "message": f"Partially indexed: {sum(1 for r in processed_results if r.get('success'))} succeeded, {sum(1 for r in processed_results if not r.get('success'))} rejected.",
-            "files": processed_results,
-            "total_active_documents": len(SESSION_ACTIVE_DOCS[session_key]),
-        }
-    else:
-        return {
-            "success": False,
-            "status": first_failure.get("status", "blocked") if first_failure else "blocked",
-            "safe": False,
-            "filename": filenames_str,
-            "session_id": session_key,
-            "reason": first_failure.get("reason", "Files failed safety checks.") if first_failure else "Failed safety check.",
-            "message": first_failure.get("reason", "Files failed safety checks.") if first_failure else "Failed safety check.",
-            "files": processed_results,
-            "total_active_documents": len(SESSION_ACTIVE_DOCS[session_key]),
-        }
+@app.get("/upload/jobs/{job_id}", tags=["Ingestion & Guardrails"], summary="Background upload status")
+def upload_job_status(job_id: str):
+    job = UPLOAD_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Unknown job_id (it may have expired after a server restart).")
+    return {k: job[k] for k in ("job_id", "session_id", "status", "files", "result")}
 
 
 @app.get("/session/{session_id}/documents", tags=["Ingestion & Guardrails"])

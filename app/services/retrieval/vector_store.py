@@ -163,10 +163,11 @@ def delete_document_chunks(filename: str, session_id: str | None = None) -> bool
         conn = _connect()
         try:
             with conn, conn.cursor() as cur:
-                if session_id:
-                    cur.execute(f"DELETE FROM {TABLE} WHERE source = %s AND session_id = %s", (filename, session_id))
-                else:
-                    cur.execute(f"DELETE FROM {TABLE} WHERE source = %s", (filename,))
+                # Always scoped to one session ('' = shared knowledge base), never global.
+                cur.execute(
+                    f"DELETE FROM {TABLE} WHERE source = %s AND session_id = %s",
+                    (filename, session_id or ""),
+                )
         finally:
             conn.close()
         logfire.info(f"Deleted vector chunks for document '{filename}' (session='{session_id}')")
@@ -233,9 +234,8 @@ def get_document_chunks(filename: str, session_id: str | None = None, limit: int
         return []
     try:
         where, params = "source = %s", [filename]
-        if session_id:
-            where += " AND session_id = %s"
-            params.append(session_id)
+        where += " AND session_id = %s"
+        params.append(session_id or "")  # no session → shared knowledge base only
         rows = _fetch(
             f"SELECT text, source, embedder FROM {TABLE} WHERE {where} ORDER BY created_at LIMIT %s",
             (*params, limit),
@@ -244,9 +244,8 @@ def get_document_chunks(filename: str, session_id: str | None = None, limit: int
             # Loose filename match, still scoped to the session when one is given.
             pattern = f"%{filename.lower().strip()}%"
             where, params = "(lower(source) LIKE %s OR %s LIKE '%%' || lower(source) || '%%')", [pattern, filename.lower().strip()]
-            if session_id:
-                where += " AND session_id = %s"
-                params.append(session_id)
+            where += " AND session_id = %s"
+            params.append(session_id or "")
             rows = _fetch(
                 f"SELECT text, source, embedder FROM {TABLE} WHERE {where} ORDER BY created_at LIMIT %s",
                 (*params, limit),
@@ -313,24 +312,29 @@ def search_enterprise_knowledge(
     filter_source: str | list | None = None,
     session_id: str | None = None,
 ) -> list[dict]:
-    """Semantic search over all chunks; optional filter matches source(s) OR session (as before)."""
+    """Semantic search over the shared knowledge base.
+
+    Only bulk-ingested chunks (session_id = '') are searchable here, plus the
+    caller's own session when session_id is given. User uploads from other
+    sessions are never visible, so one chat can't read another user's files.
+    """
     try:
         query_vectors = embed_query(query, include_local=collection_has_local_points())
     except Exception as e:
         logfire.error("Query embedding failed: {err}", err=str(e))
         return []
 
-    ors, params = [], []
+    if session_id:
+        where, params = "(session_id = '' OR session_id = %s)", [session_id]
+    else:
+        where, params = "session_id = ''", []
     if filter_source:
         sources = [filter_source] if isinstance(filter_source, str) else [s for s in filter_source if s]
         if sources:
-            ors.append("source = ANY(%s)")
+            where += " AND source = ANY(%s)"
             params.append(sources)
-    if session_id:
-        ors.append("session_id = %s")
-        params.append(session_id)
-    results = _vector_search(query_vectors, " OR ".join(ors), params, limit)
-    logfire.info(f"Vector search returned {len(results)} results (fields: {', '.join(query_vectors)}).")
+    results = _vector_search(query_vectors, where, params, limit)
+    logfire.info(f"Knowledge-base search returned {len(results)} results (fields: {', '.join(query_vectors)}).")
     return results
 
 

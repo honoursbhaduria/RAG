@@ -42,9 +42,43 @@ workflow.add_edge("retriever", "responder")
 workflow.add_edge("responder", END)
 
 
-# --- MEMORY UPGRADE ---
-# MemorySaver allows the agent to remember conversations based on 'thread_id'
-checkpointer = MemorySaver()
+# --- MEMORY ---
+# MemorySaver lets the agent remember conversations per 'thread_id'. The stock
+# saver keeps every checkpoint of every thread forever, which slowly grows RAM
+# until a 512 MB instance is killed. This one keeps only the most recently
+# active MAX_MEMORY_THREADS conversations and drops the oldest.
+import os
+import threading
+from collections import OrderedDict
+
+MAX_MEMORY_THREADS = int(os.getenv("MAX_MEMORY_THREADS", "100"))
+
+
+class BoundedMemorySaver(MemorySaver):
+    def __init__(self, max_threads: int = MAX_MEMORY_THREADS):
+        super().__init__()
+        self._max_threads = max_threads
+        self._lru: "OrderedDict[str, None]" = OrderedDict()
+        self._lru_lock = threading.Lock()
+
+    def put(self, config, checkpoint, metadata, new_versions):
+        result = super().put(config, checkpoint, metadata, new_versions)
+        thread_id = str(config["configurable"]["thread_id"])
+        evict = []
+        with self._lru_lock:
+            self._lru[thread_id] = None
+            self._lru.move_to_end(thread_id)
+            while len(self._lru) > self._max_threads:
+                evict.append(self._lru.popitem(last=False)[0])
+        for old in evict:
+            try:
+                self.delete_thread(old)
+            except Exception:
+                pass
+        return result
+
+
+checkpointer = BoundedMemorySaver()
 
 
 # 4. Compile the Graph with Memory
