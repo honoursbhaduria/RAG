@@ -1,6 +1,7 @@
 # ==============================================================================
 # PRODUCTION REQUIREMENTS — Render & Production API
-# Excludes heavy local evaluation packages (ragas, deepeval, sentence-transformers, streamlit)
+# Excludes heavy local evaluation packages (ragas, deepeval, sentence-transformers, streamlit).
+# Embedding fallback uses fastembed (ONNX) instead of sentence-transformers.
 # and unused GCP packages that cause dependency resolution conflicts.
 # ==============================================================================
 
@@ -16,6 +17,8 @@ pytz==2026.2
 # --- VECTOR DB & RETRIEVAL ---
 qdrant-client==1.19.0
 FlashRank==0.2.10
+# Local embedding fallback (ONNX, no torch) used when Gemini is unavailable.
+fastembed==0.8.0
 
 # --- LANGCHAIN & AGENTIC ORCHESTRATION ---
 langchain==1.2.18

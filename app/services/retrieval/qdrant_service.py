@@ -3,7 +3,7 @@ import logfire
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 from app.config import settings
-from app.services.retrieval.embedding import embed_query, GEMINI_VECTOR, LOCAL_VECTOR
+from app.services.retrieval.embedding import embed_query, GEMINI_VECTOR, LOCAL_VECTOR, VECTOR_DIMS
 
 
 def _is_qdrant_server_running(url: str = "http://localhost:6333") -> bool:
@@ -45,6 +45,46 @@ def get_qdrant_client() -> QdrantClient:
 # Initialize Qdrant Client
 client = get_qdrant_client()
 
+def ensure_collection():
+    """Create the collection (named vectors gemini=3072, local=768) if it does not exist."""
+    if client.collection_exists(settings.QDRANT_COLLECTION):
+        return
+    client.create_collection(
+        collection_name=settings.QDRANT_COLLECTION,
+        vectors_config={
+            name: models.VectorParams(size=dim, distance=models.Distance.COSINE)
+            for name, dim in VECTOR_DIMS.items()
+        },
+    )
+    logfire.info(f"Created collection '{settings.QDRANT_COLLECTION}'.")
+
+
+# Whether any point carries a "local" vector. None = not checked yet.
+_has_local_points: bool | None = None
+
+
+def mark_local_points_present():
+    global _has_local_points
+    _has_local_points = True
+
+
+def collection_has_local_points() -> bool:
+    """Cached check for locally-embedded points, so queries only load the local model when needed."""
+    global _has_local_points
+    if _has_local_points is None:
+        try:
+            res = client.count(
+                collection_name=settings.QDRANT_COLLECTION,
+                count_filter=models.Filter(must=[models.HasVectorCondition(has_vector=LOCAL_VECTOR)]),
+                exact=False,
+            )
+            _has_local_points = res.count > 0
+        except Exception as e:
+            logfire.warning(f"Could not check for local-vector points: {e}")
+            return True  # be safe: search both fields
+    return _has_local_points
+
+
 def ensure_payload_indexes():
     """Ensures keyword payload indexes on source and session_id exist in Qdrant."""
     for field in ("source", "session_id", "source_type"):
@@ -57,6 +97,10 @@ def ensure_payload_indexes():
         except Exception:
             pass
 
+try:
+    ensure_collection()
+except Exception as e:
+    logfire.warning(f"ensure_collection failed at import: {e}")
 ensure_payload_indexes()
 
 def get_document_chunks(filename: str, session_id: str | None = None, limit: int = 15) -> list[dict]:
@@ -161,7 +205,7 @@ def search_enterprise_knowledge(
     query surfaces relevant chunks regardless of which model embedded them.
     """
     try:
-        query_vectors = embed_query(query)  # {vector_name: vector}
+        query_vectors = embed_query(query, include_local=collection_has_local_points())
     except Exception as e:
         logfire.error(f"❌ Query embedding failed: {e}")
         return []

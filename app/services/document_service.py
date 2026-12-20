@@ -9,8 +9,12 @@ from qdrant_client.http import models
 from app.config import settings
 from app.guardrails.rails import guard
 from app.ingestion.chunking.splitter import chunk_text
-from app.services.retrieval.embedding import embed_documents_with_fallback
-from app.services.retrieval.qdrant_service import client as qdrant_client
+from app.services.retrieval.embedding import embed_documents_with_fallback, LOCAL_VECTOR
+from app.services.retrieval.qdrant_service import (
+    client as qdrant_client,
+    ensure_collection,
+    mark_local_points_present,
+)
 from app.ingestion.processor import save_processed_locally
 
 # Known malicious prompt injection, jailbreak, and policy evasion signatures
@@ -222,10 +226,13 @@ def ingest_document_to_rag(
             for chunk, (vector_name, vector) in zip(chunks, embedded)
         ]
 
+        ensure_collection()
         qdrant_client.upsert(
             collection_name=settings.QDRANT_COLLECTION,
             points=points,
         )
+        if any(name == LOCAL_VECTOR for name, _ in embedded):
+            mark_local_points_present()
 
         # Save metadata record locally
         processed_data = {

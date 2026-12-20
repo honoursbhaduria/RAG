@@ -87,11 +87,11 @@ app.add_middleware(
 def startup_event():
     initialize_rails()
     try:
-        from app.services.retrieval.embedding import _get_local
-        _get_local()
+        # The local embedding model is NOT warmed here: it loads lazily only when
+        # Gemini is unavailable or locally-embedded points exist (saves RAM).
         from app.services.retrieval.ranking_service import rerank_documents
         rerank_documents("warmup", ["warmup query context"], top_n=1)
-        logfire.info("Models warmed up: embedding and reranking ready.")
+        logfire.info("Reranker warmed up.")
     except Exception as e:
         logfire.warning(f"Startup warmup skipped: {e}")
 

@@ -16,7 +16,7 @@ from app.ingestion.loaders.pdf import parse_pdf
 from app.ingestion.loaders.html import parse_html
 from app.ingestion.loaders.text import parse_text
 from app.ingestion.chunking.splitter import chunk_text
-from app.services.retrieval.qdrant_service import get_qdrant_client
+from app.services.retrieval.qdrant_service import client as _shared_qdrant_client
 
 logfire_token = os.getenv("LOGFIRE_TOKEN")
 if logfire_token:
@@ -28,7 +28,7 @@ else:
 PROCESSED_DATA_DIR = "processed_data"
 
 # Initialize Qdrant Client
-qdrant_client = get_qdrant_client()
+qdrant_client = _shared_qdrant_client  # reuse one client (embedded mode allows only one)
 
 
 def save_processed_locally(data: dict, source_type: str, filename: str) -> str:
