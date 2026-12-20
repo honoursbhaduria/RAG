@@ -15,7 +15,7 @@ export default function DraggableCardDemo() {
     {
       step: "NODE 02",
       title: "Semantic Knowledge Mesh",
-      subtitle: "Qdrant Hybrid Vectors",
+      subtitle: "pgvector Hybrid Vectors",
       image: "/images/draggable/node2-knowledge-mesh.jpg",
       className: "absolute top-8 right-[2%] sm:right-[8%] rotate-[5deg] scale-[0.78] sm:scale-100 origin-top-right",
     },

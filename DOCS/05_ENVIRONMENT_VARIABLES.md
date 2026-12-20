@@ -29,12 +29,14 @@ The project uses a `.env` file for local development. All configuration is manag
 
 ---
 
-## 🗄️ Vector Database
+## 🗄️ Database & Vector Store (Neon Postgres + pgvector)
+
+One Neon Postgres database holds sessions, chat history, document metadata **and** the `rag_chunks` vector table (pgvector). There is no separate vector database, so no Qdrant variables are needed.
 
 | Variable | Description | Example |
 | :--- | :--- | :--- |
-| `QDRANT_API_KEY` | Qdrant Cloud access token | `xyz...` |
-| `QDRANT_CLUSTER_ENDPOINT` | Full URL of your Qdrant Cloud cluster | `https://your-cluster.cloud.qdrant.io:6333` |
+| `NEON_DATABASE_URL` | Neon Postgres connection string (preferred). The pgvector extension and `rag_chunks` table are created automatically on first use. | `postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require` |
+| `DATABASE_URL` | Used if `NEON_DATABASE_URL` is not set | same format as above |
 
 ---
 

@@ -8,7 +8,7 @@ This document explains the mechanism behind **FlashRank**, the semantic rerankin
 
 In modern RAG systems, there are two main ways to compare a user query with documents:
 
-### 1. The Bi-Encoder (Stage 1: Qdrant)
+### 1. The Bi-Encoder (Stage 1: pgvector)
 *   **Mechanism**: The query and the documents are converted into vectors independently. We then calculate the distance (Cosine Similarity) between them.
 *   **Pros**: Extremely fast. You can compare 1 query against millions of documents in milliseconds.
 *   **Cons**: It is "semantically fuzzy." It doesn't understand the complex relationship between the query and the text (e.g., it might struggle with negation or technical nuances).
@@ -18,7 +18,7 @@ In modern RAG systems, there are two main ways to compare a user query with docu
 *   **Pros**: Highly accurate. It understands deep context, intent, and nuance.
 *   **Cons**: Computationally expensive and slow.
 
-**Our Solution**: We use a **Two-Stage Pipeline**. We use the Bi-Encoder (Qdrant) to quickly find the top 15 candidates, and then use the Cross-Encoder (FlashRank) to precisely re-score only those 15.
+**Our Solution**: We use a **Two-Stage Pipeline**. We use the Bi-Encoder (pgvector) to quickly find the top 15 candidates, and then use the Cross-Encoder (FlashRank) to precisely re-score only those 15.
 
 ---
 
@@ -27,8 +27,8 @@ In modern RAG systems, there are two main ways to compare a user query with docu
 ```mermaid
 graph TD
     Query[User Query] --> Embed[Gemini Embedding]
-    Embed --> Qdrant[(Qdrant Vector Search)]
-    Qdrant -->|Top 15 Candidates| FR_Input[FlashRank Input]
+    Embed --> PGV[(pgvector Search on Neon)]
+    PGV -->|Top 15 Candidates| FR_Input[FlashRank Input]
     Query --> FR_Input
     
     subgraph "FlashRank Engine (Local CPU)"
@@ -57,7 +57,7 @@ The model is roughly 30MB-50MB. To ensure the API starts up instantly, we use **
 3.  Subsequent queries use the warm model for near-instant results.
 
 ### Fault Tolerance
-If the FlashRank engine fails (e.g., out of memory or model corruption), the system is designed to **automatically fall back** to the original Qdrant scores. This ensures that the user always gets an answer, even if the reranking step is skipped.
+If the FlashRank engine fails (e.g., out of memory or model corruption), the system is designed to **automatically fall back** to the original pgvector scores. This ensures that the user always gets an answer, even if the reranking step is skipped.
 
 ---
 
@@ -67,7 +67,7 @@ LangChain provides a native `FlashrankRerank` document compressor that can be us
 
 1.  **Granular Observability (Logfire)**: LangChain's wrapper abstracts the reranking process into a "black box." Our custom implementation allows us to inject precise `logfire.span()` tracking directly around the Cross-Encoder execution, logging the exact millisecond latency and top semantic scores.
 2.  **Startup Performance (Lazy Loading)**: The native LangChain wrapper initializes the heavy ONNX model upon instantiation. This would severely delay the FastAPI server boot time and potentially cause "Logfire poisoning" if imported too early. Our `_get_ranker()` function loads the model *lazily*, ensuring instant server startup.
-3.  **Bulletproof Fallback Logic**: If the native LangChain compressor fails, it crashes the entire chain and throws a 500 error. Our custom code catches memory or execution errors and gracefully falls back to the original Bi-Encoder (Qdrant) results, guaranteeing zero downtime.
+3.  **Bulletproof Fallback Logic**: If the native LangChain compressor fails, it crashes the entire chain and throws a 500 error. Our custom code catches memory or execution errors and gracefully falls back to the original Bi-Encoder (pgvector) results, guaranteeing zero downtime.
 4.  **Decoupled State Management**: LangChain's retrievers force the use of heavy `Document` objects. Our LangGraph state is intentionally lightweight (using simple `List[str]`), making our custom function much cleaner to integrate without fighting LangChain's object models.
 
 ---

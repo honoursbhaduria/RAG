@@ -296,7 +296,7 @@ flowchart TD
     A([POST /query]) --> B[NeMo Guardrails\ncheck every message]
     B -- Rail fired\nblocked or pre-answered --> C([Return immediately\nno RAG pipeline])
     B -- Passed all rails --> D[LangGraph Agent\nPlanner → Retriever → Responder]
-    D --> E[Qdrant Search\ntop-15 chunks]
+    D --> E[pgvector Search\ntop-15 chunks]
     E --> F[FlashRank Reranking\ntop-5 chunks]
     F --> G[Groq LLM\ngenerate answer]
     G --> H([Return answer + sources])
@@ -322,7 +322,7 @@ def query(request: QueryRequest):
     return run_rag_agent(request)          # passed — run full pipeline
 ```
 
-**Why this matters:** A jailbreak or PII message never touches Qdrant, FlashRank, or Groq. It's rejected in milliseconds at the gate.
+**Why this matters:** A jailbreak or PII message never touches pgvector, FlashRank, or Groq. It's rejected in milliseconds at the gate.
 
 ---
 
@@ -518,4 +518,4 @@ The `thought_process` field mirrors the planner's existing pattern:
 | Greeting / memory | `["Intent: Conversational/Memory", "Retrieval: Skipped"]` |
 | Rail fired | `["Intent: Guardrails Fired", "Retrieval: Skipped"]` |
 
-When a rail fires, Qdrant, FlashRank, and the 70B model are **never called** — the request is rejected at the gate in milliseconds.
+When a rail fires, pgvector, FlashRank, and the 70B model are **never called** — the request is rejected at the gate in milliseconds.

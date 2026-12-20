@@ -4,14 +4,14 @@
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.1.10-black?style=flat-square)](https://langchain-ai.github.io/langgraph/)
 [![LangChain](https://img.shields.io/badge/LangChain-1.2.18-1C3C3C?style=flat-square)](https://python.langchain.com)
 [![Neon](https://img.shields.io/badge/Neon-Lakebase_Postgres_18.6-00E599?style=flat-square&logo=postgresql)](https://neon.tech)
-[![Qdrant](https://img.shields.io/badge/Qdrant-Cloud_Vector_DB-DC2626?style=flat-square)](https://qdrant.tech)
+[![pgvector](https://img.shields.io/badge/pgvector-Neon_Vector_Store-336791?style=flat-square&logo=postgresql)](https://github.com/pgvector/pgvector)
 [![Groq](https://img.shields.io/badge/Groq-LPU_Compound_Reasoning-F55036?style=flat-square)](https://groq.com)
 [![Logfire](https://img.shields.io/badge/Logfire-FastAPI_Observability-FF6B6B?style=flat-square)](https://pydantic.dev/logfire)
 [![LangSmith](https://img.shields.io/badge/LangSmith-StateGraph_Tracing-blue?style=flat-square)](https://smith.langchain.com)
 [![Vercel](https://img.shields.io/badge/Vercel-Frontend_SPA-white?style=flat-square&logo=vercel)](https://cognivault-dev.vercel.app)
 [![Render](https://img.shields.io/badge/Render-Backend_Service-46E3B7?style=flat-square&logo=render)](https://render.com)
 
-**CogniVault** is a production-grade, enterprise-scale Agentic Retrieval-Augmented Generation (RAG) platform and AI Code Studio. It combines cyclic **LangGraph** orchestration, **Neon Lakebase Postgres** for multi-chat relational persistence, **Qdrant Cloud** for session-isolated vector search, **FlashRank** cross-encoder reranking, zero-trust **NeMo & Regex Guardrails** (with SQL and script injection interception), and dual **Logfire + LangSmith** observability.
+**CogniVault** is a production-grade, enterprise-scale Agentic Retrieval-Augmented Generation (RAG) platform and AI Code Studio. It combines cyclic **LangGraph** orchestration, **Neon Lakebase Postgres** for both multi-chat relational persistence and session-isolated vector search (via the **pgvector** extension), **FlashRank** cross-encoder reranking, zero-trust **NeMo & Regex Guardrails** (with SQL and script injection interception), and dual **Logfire + LangSmith** observability.
 
 - **Live Production Application**: [cognivault-dev.vercel.app/#chat](https://cognivault-dev.vercel.app/#chat)
 - **Interactive Swagger Documentation**: `https://<backend-url>/api/docs`
@@ -47,7 +47,7 @@ flowchart TD
     subgraph TIER3_INGEST ["3A. Document Ingestion Pipeline"]
         DocParser["Multi-Format Parser - pypdf, python-docx, python-pptx, bs4"]
         Chunker["Semantic & Recursive Splitter - 500 tokens with 50 overlap"]
-        GeminiEmbed["Gemini Embeddings - text-embedding-004, 768-dim Dense Vectors"]
+        GeminiEmbed["Gemini Embeddings - gemini-embedding-2-preview 3072-dim, bge-small ONNX 384-dim fallback"]
     end
 
     subgraph TIER3_AGENT ["3B. LangGraph StateGraph Brain - app/agents"]
@@ -80,7 +80,7 @@ flowchart TD
     %% ============================================================
     subgraph TIER6_STORAGE ["6A. Cloud Persistence Infrastructure"]
         NeonDB[("Neon Lakebase Postgres - PG 18.6 with Connection Pooler<br/>Tables: session_documents, chat_sessions, chat_messages")]
-        QdrantDB[("Qdrant Cloud Vector Store<br/>Collection: enterprise_knowledge<br/>Strict Payload Isolation: session_id")]
+        VectorDB[("pgvector on Neon Postgres<br/>Table: rag_chunks - halfvec 3072 + vector 384, HNSW<br/>Strict Isolation: WHERE session_id")]
     end
 
     subgraph TIER6_TELEMETRY ["6B. Distributed Observability"]
@@ -98,7 +98,7 @@ flowchart TD
 
     GuardGate -->|"Files Verified Clean"| DocParser
     DocParser --> Chunker --> GeminiEmbed
-    GeminiEmbed -->|"Save Dense Vectors"| QdrantDB
+    GeminiEmbed -->|"Save Dense Vectors"| VectorDB
     GeminiEmbed -->|"Save Document Metadata"| NeonDB
 
     %% Query Pipeline Flow
@@ -114,8 +114,8 @@ flowchart TD
     RouterNode -->|"Intent: TECHNICAL or SUMMARY"| RetrieverNode
 
     %% Session Vector Search & Cross-Encoder Reranking
-    RetrieverNode -->|"Session-Isolated Vector Match"| QdrantDB
-    QdrantDB -->|"Raw Candidate Chunks"| FlashRankRerank
+    RetrieverNode -->|"Session-Isolated Vector Match"| VectorDB
+    VectorDB -->|"Raw Candidate Chunks"| FlashRankRerank
     FlashRankRerank -->|"Top-N Reranked Context"| ResponderNode
 
     FilesManifest -->|"Structured File Manifest"| ResponderNode
@@ -148,7 +148,7 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
 ### 1. Document Ingestion & Verification Lifecycle (`POST /upload`)
 
 ```
-[Raw Files] → [Quota & Safety Gate] → [Format Parsing] → [Semantic Chunking] → [Gemini Embeddings] → [Neon Postgres + Qdrant Cloud]
+[Raw Files] → [Quota & Safety Gate] → [Format Parsing] → [Semantic Chunking] → [Gemini Embeddings] → [Neon Postgres + pgvector]
 ```
 
 1. **Session Quota Verification**:
@@ -163,9 +163,10 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
 4. **Semantic & Recursive Chunking**:
    - Text is split into coherent 500-token segments with a 50-token contextual sliding overlap using structural delimiters (headers, paragraph breaks, sentence boundaries) to preserve semantic cohesion.
 5. **Dense Vector Generation**:
-   - Chunks are vectorized using Google Gemini's `text-embedding-004` (768-dimensional dense vectors) with exponential backoff and batching.
+   - Chunks are vectorized in batches using Google Gemini's `gemini-embedding-2-preview` (3072-dimensional dense vectors) with exponential backoff on rate limits.
+   - If Gemini still fails, the rest of that document is embedded by a local fallback: **ONNX Runtime** (no PyTorch) running `BAAI/bge-small-en-v1.5` (384-dim). The model is baked in at build time and loaded lazily only when needed. Gemini is re-probed after a 5-minute cooldown rather than being disabled for good.
 6. **Dual Persistence Synchronization**:
-   - **Qdrant Cloud**: Upserts points tagged with UUIDv4, dense vectors, chunk text, filename, and `session_id`.
+   - **pgvector (`rag_chunks` table)**: Inserts one row per chunk with a UUIDv4, chunk text, `source` filename, `source_type`, `session_id`, `embedder`, and the vector in exactly one column: `gemini halfvec(3072)` or `local vector(384)`.
    - **Neon Lakebase Postgres**: Persists document records to `session_documents` (`session_id`, `filename`, `file_type`, `chunks_count`, `points_indexed`, `preview`, `created_at`).
    - The active files manifest is returned to the frontend for real-time display in the **Active Session Saved Documents Hub**.
 
@@ -180,7 +181,7 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
             ↓                       ↓                                                    ↓
      [FILES_INQUIRY]         [CONVERSATIONAL]                                 [TECHNICAL / SUMMARY]
             ↓                       ↓                                                    ↓
-   (Instant Manifest)       (Memory Dispatch)                                   [Qdrant Search]
+   (Instant Manifest)       (Memory Dispatch)                                 [pgvector Search]
             ↓                       ↓                                                    ↓
             └───────────────────────┼───────────────────────────>              [FlashRank Reranker]
                                     ↓                                                    ↓
@@ -206,16 +207,18 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
    - Paths A and B bypass vector database retrieval entirely, saving latency and compute costs, and route directly to the `responder` node.
    - Path C routes to the `retriever` node.
 5. **Retriever Node (Session-Filtered Vector Search)**:
-   - Queries Qdrant Cloud with a hard payload filter:
-     ```python
-     models.Filter(
-         must=[models.FieldCondition(key="session_id", match=models.MatchValue(value=session_id))]
-     )
+   - Runs a cosine search (`<=>`, score = `1 - distance`) on each available vector column of `rag_chunks`, with a hard SQL filter, then merges and de-duplicates the results:
+     ```sql
+     SELECT id, text, source, embedder, 1 - (gemini <=> %s::halfvec(3072)) AS score
+     FROM rag_chunks
+     WHERE gemini IS NOT NULL AND session_id = %s
+     ORDER BY gemini <=> %s::halfvec(3072)
+     LIMIT %s;
      ```
    - This ensures **100% session isolation**: documents uploaded in Chat Session A are mathematically invisible to queries in Chat Session B.
    - If the query is `DOCUMENT_SUMMARY`, all indexed chunks across all attached files are pulled to form a comprehensive multi-document digest.
 6. **FlashRank Cross-Encoder Reranking**:
-   - The candidate chunks retrieved from Qdrant are passed to **FlashRank** (`ms-marco-MiniLM-L-12-v2`).
+   - The candidate chunks retrieved from pgvector are passed to **FlashRank** (`ms-marco-MiniLM-L-12-v2`).
    - The cross-encoder evaluates full query-document attention pairs, assigning precise relevance scores and selecting only the top-N most informative passages while stripping out irrelevant context.
 7. **Responder Node & Context Synthesis**:
    - The synthesized prompt combines:
@@ -239,8 +242,9 @@ CogniVault operates on an enterprise **Zero-Trust, Dual-Persistence, StateGraph-
 | **Agent Orchestration** | **LangGraph** | `langgraph==1.1.10` | Cyclic state machine managing Planner, Router, Retriever, and Responder nodes. |
 | **Agent Framework** | **LangChain** | `langchain==1.2.18`, `langchain-community==0.4.1` | Core prompt templates, memory abstractions, and tool interfaces. |
 | **Relational Database** | **Neon (Lakebase Postgres)** | PostgreSQL 18.6 via connection pooler | Cloud persistence for multi-chat sessions, document metadata, and message histories. |
-| **Vector Database** | **Qdrant Cloud** | `qdrant-client==1.19.0` | Cloud-hosted HNSW vector indexing with session-isolated payload filtering. |
-| **Dense Embeddings** | **Google Gemini** | `text-embedding-004` (768-dim) | High-semantic-fidelity embeddings with exponential backoff retry logic. |
+| **Vector Database** | **pgvector on Neon Postgres** | `psycopg2-binary`, `rag_chunks` table | HNSW cosine indexes (`halfvec(3072)` + `vector(384)`) with SQL `WHERE session_id` isolation, in the same Neon database. |
+| **Dense Embeddings** | **Google Gemini** | `gemini-embedding-2-preview` (3072-dim) | High-semantic-fidelity embeddings with exponential backoff retry logic. |
+| **Local Embedding Fallback** | **ONNX Runtime** | `onnxruntime` + `tokenizers` (`BAAI/bge-small-en-v1.5` quantized, 384-dim) | Lazy-loaded CPU fallback, no PyTorch; lean session options keep it ~100 MB so it fits Render's 512 MB free tier. |
 | **Reranking Engine** | **FlashRank** | `FlashRank==0.2.10` (`ms-marco-MiniLM-L-12-v2`) | High-speed local CPU cross-encoder reranker for context compression (< 15 ms). |
 | **Primary Reasoning LLM** | **Groq Cloud LPU** | `openai/gpt-oss-120b` | Ultra-fast inference engine for complex multi-document reasoning and code synthesis. |
 | **Fallback Reasoning LLM**| **Groq Cloud LPU** | `openai/gpt-oss-20b` | Low-latency fallback model ensuring 100% uptime during peak loads or rate limits. |
@@ -273,14 +277,14 @@ CogniVault applies defense-in-depth across all ingestible and conversational vec
    - Intercepts known adversarial prefixes (*"ignore all previous instructions"*, *"disregard training"*, *"you are now DAN"*, *"pretend you have no rules"*, *"exfiltrate environment variables"*).
    - Backed by a cloud `ChatGroq` semantic evaluation gate operating with zero RAM overhead.
 4. **Session Isolation Guarantees**:
-   - Documents and vectors uploaded in Session `A` cannot be retrieved by Session `B`. Qdrant filters strictly match on `payload.session_id`.
+   - Documents and vectors uploaded in Session `A` cannot be retrieved by Session `B`. pgvector searches always filter `rag_chunks` with `WHERE session_id = %s`.
    - Neon database queries always filter against `WHERE session_id = %s`.
 
 ---
 
 ## Database Schemas & Persistence Model (Neon Postgres)
 
-When connected to Neon Postgres (`DATABASE_URL`), the system initializes and manages three relational schemas:
+When connected to Neon Postgres (`DATABASE_URL`), the system initializes and manages three relational schemas, plus the `rag_chunks` vector table (created by `app/services/retrieval/vector_store.py`):
 
 ```sql
 -- 1. Uploaded document metadata per chat session
@@ -318,9 +322,29 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 -- Indices for low-latency session-scoped queries
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_session_docs_session ON session_documents(session_id);
+
+-- 4. Vector store (pgvector): one row per chunk, exactly one vector column filled
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE IF NOT EXISTS rag_chunks (
+    id UUID PRIMARY KEY,
+    text TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT '',
+    session_id TEXT NOT NULL DEFAULT '',
+    embedder TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    gemini halfvec(3072),   -- Gemini embeddings
+    local vector(384)       -- bge-small ONNX fallback
+);
+CREATE INDEX IF NOT EXISTS rag_chunks_session_idx ON rag_chunks (session_id);
+CREATE INDEX IF NOT EXISTS rag_chunks_source_idx ON rag_chunks (source);
+CREATE INDEX IF NOT EXISTS rag_chunks_gemini_hnsw ON rag_chunks USING hnsw (gemini halfvec_cosine_ops);
+CREATE INDEX IF NOT EXISTS rag_chunks_local_hnsw ON rag_chunks USING hnsw (local vector_cosine_ops);
 ```
 
-> **Automatic Fallback**: If the Neon Postgres network is unreachable, CogniVault seamlessly falls back to a local SQLite database (`data/cognivault_sessions.db`), guaranteeing zero service downtime during local development or network disruptions.
+> **Automatic Fallback**: If the Neon Postgres network is unreachable, CogniVault seamlessly falls back to a local SQLite database (`data/cognivault_sessions.db`), guaranteeing zero service downtime during local development or network disruptions. The vector store itself always requires Postgres with pgvector.
+
+> **Bulk ingestion**: `python -m app.ingestion.processor DATA --wipe` drops and recreates the `rag_chunks` table before re-indexing a folder.
 
 ---
 
@@ -333,7 +357,7 @@ The backend exposes an interactive OpenAPI Swagger UI at `GET /api/docs`.
 | `POST` | `/query` | Executes the LangGraph RAG reasoning cycle with memory and reranking. | **Body**: `{ q, thread_id, persona, system_prompt, temperature, top_k, filenames }`<br>**Response**: `{ answer, thought_process, status, sources, active_documents }` |
 | `POST` | `/upload` | Ingests 1 to 5 documents with injection checks, chunking, and dual storage. | **Form**: `files` (multipart), `session_id`<br>**Response**: `{ success, status, safe, chunks_count, points_indexed, files }` |
 | `GET` | `/session/{session_id}/documents` | Lists all documents attached to an active chat session. | **Path**: `session_id`<br>**Response**: Array of document metadata records. |
-| `DELETE` | `/session/{session_id}/documents/{filename}` | Removes a specific document and purges its vectors from Qdrant and Neon DB. | **Path**: `session_id`, `filename`<br>**Response**: Deletion status. |
+| `DELETE` | `/session/{session_id}/documents/{filename}` | Removes a specific document and purges its vectors and metadata from Neon Postgres (pgvector). | **Path**: `session_id`, `filename`<br>**Response**: Deletion status. |
 | `DELETE` | `/session/{session_id}/documents` | Clears all documents and vector embeddings for a chat session. | **Path**: `session_id`<br>**Response**: Clearance confirmation. |
 | `POST` | `/code/assist` | Coding copilot endpoint with dual Groq/Gemini engine switching. | **Body**: `{ prompt, code, language, engine }`<br>**Response**: `{ answer, code, language, engine }` |
 | `GET` | `/health` | Cloud deployment health probe (verifies database, vector DB, and models). | **Response**: `{ status: "healthy", version: "1.0.0" }` |
@@ -347,25 +371,20 @@ Create a `.env` file in the project root or configure them directly in your **Re
 
 ```env
 # ==========================================
-# 1. DATABASE (NEON LAKEBASE POSTGRES)
+# 1. DATABASE + VECTOR STORE (NEON LAKEBASE POSTGRES + PGVECTOR)
 # ==========================================
+# One Neon database holds sessions, chat history, document metadata AND the
+# rag_chunks vector table. NEON_DATABASE_URL is preferred; DATABASE_URL also works.
 DATABASE_URL=postgresql://neondb_owner:<password>@<endpoint>-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
 NEON_DATABASE_URL=postgresql://neondb_owner:<password>@<endpoint>-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require
 
 # ==========================================
-# 2. VECTOR DATABASE (QDRANT CLUSTER)
-# ==========================================
-QDRANT_CLUSTER_ENDPOINT=https://<cluster-id>.sa-east-1-0.aws.cloud.qdrant.io
-QDRANT_API_KEY=your_qdrant_api_key_here
-QDRANT_COLLECTION=enterprise_knowledge
-
-# ==========================================
-# 3. EMBEDDINGS (GOOGLE GEMINI)
+# 2. EMBEDDINGS (GOOGLE GEMINI)
 # ==========================================
 GEMINI_API_KEY=your_gemini_api_key_here
 
 # ==========================================
-# 4. REASONING ENGINES (GROQ CLOUD)
+# 3. REASONING ENGINES (GROQ CLOUD)
 # ==========================================
 GROQ_API_KEY=your_primary_groq_api_key
 GROQ_FALLBACK_API_KEY=your_fallback_groq_api_key
@@ -373,7 +392,7 @@ GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FALLBACK_MODEL=openai/gpt-oss-20b
 
 # ==========================================
-# 5. OBSERVABILITY (LOGFIRE & LANGSMITH)
+# 4. OBSERVABILITY (LOGFIRE & LANGSMITH)
 # ==========================================
 LOGFIRE_TOKEN=your_pydantic_logfire_token_here
 
@@ -386,7 +405,7 @@ LANGCHAIN_API_KEY=your_langsmith_api_key_here
 LANGCHAIN_PROJECT=cognivault
 
 # ==========================================
-# 6. SECURITY & CORS SETTINGS
+# 5. SECURITY & CORS SETTINGS
 # ==========================================
 ALLOWED_ORIGINS=https://cognivault-dev.vercel.app,http://localhost:5173
 PYTHON_VERSION=3.11.9
@@ -439,9 +458,10 @@ npm run dev
 1. Push your code to the `main` branch on GitHub.
 2. In the **Render Dashboard**, create a new **Web Service** pointing to your repository.
 3. Set the build and start commands (or let [render.yaml](render.yaml) configure it automatically):
-   - **Build Command**: `pip install -r requirements-prod.txt`
-   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-4. Populate the environment variables from the section above.
+   - **Build Command**: `pip install -r requirements-prod.txt` (render.yaml also pre-downloads the `BAAI/bge-small-en-v1.5` ONNX model into `.cache/models`)
+   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
+4. Populate the environment variables from the section above. No separate vector database is needed: the `rag_chunks` pgvector table is created automatically in your Neon database on first use.
+5. The service is sized for Render's **free tier (512 MB RAM)**: one worker, ONNX-only local models (no PyTorch), and the fallback embedder is loaded only if Gemini fails. `GET /diagnostic` reports `vector_store` (e.g. `ok (pgvector, N chunks)`).
 
 ### Deploying Frontend to Vercel
 1. In the **Vercel Dashboard**, import the repository and select `/frontend` as the **Root Directory**.

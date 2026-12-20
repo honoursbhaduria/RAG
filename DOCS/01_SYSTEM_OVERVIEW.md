@@ -19,7 +19,7 @@ sequenceDiagram
     participant User
     participant UI as Streamlit UI
     participant Agent as Agent Brain (FastAPI)
-    participant Data as Knowledge Base (Qdrant)
+    participant Data as Knowledge Base (pgvector)
 
     User->>UI: Asks Question
     UI->>Agent: Request with thread_id

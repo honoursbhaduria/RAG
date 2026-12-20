@@ -48,8 +48,8 @@ rag_agent = workflow.compile(checkpointer=MemorySaver())`,
   "thread_id": "user_session_alpha_92",
   "intent": "TECHNICAL_QUERY",
   "planner_action": "RETRIEVE",
-  "qdrant_collection": "enterprise_rag",
-  "dual_vectors": ["gemini_3072", "local_768"],
+  "vector_table": "rag_chunks",
+  "dual_vectors": ["gemini_3072", "local_384"],
   "rerank_engine": "FlashRank-ONNX-TinyBERT",
   "cache_status": "HIT",
   "latency_ms": 78
@@ -116,41 +116,41 @@ define flow
       content: (
         <div className="w-full max-w-2xl min-w-0">
           <p className="mb-4 sm:mb-6 font-body-md text-xs sm:text-sm md:text-base text-neutral-400 leading-relaxed">
-            Single Qdrant collection with named vectors: Google Gemini 3072-dim embeddings with exponential backoff, coupled with automatic sticky failover to local Sentence-Transformers 768-dim (<span className="text-white font-mono font-medium">all-mpnet-base-v2</span>) and CPU-based FlashRank cross-encoder reranking.
+            One pgvector table on Neon Postgres with two vector columns: Google Gemini 3072-dim embeddings with exponential backoff, plus automatic failover to a local 384-dim ONNX Runtime model (<span className="text-white font-mono font-medium">bge-small-en-v1.5</span>) and CPU-based FlashRank cross-encoder reranking.
           </p>
 
           <CodeBlock
             language="python"
-            filename="qdrant_service.py"
+            filename="vector_store.py"
             highlightLines={[4, 8, 9, 13, 14]}
             tabs={[
               {
-                name: "qdrant_service.py",
+                name: "vector_store.py",
                 language: "python",
                 highlightLines: [4, 8, 9, 13, 14],
-                code: `# Dual-Vector Search with FlashRank CPU Cross-Encoder
-async def search_enterprise(query: str, top_k: int = 5):
-    gemini_vec, local_vec = await embed_dual_vectors(query)
-
-    # Parallel query against named vectors in single collection
-    candidates = await qdrant.query_points(
-        collection_name="enterprise_rag",
-        vectors={"gemini": gemini_vec, "local": local_vec},
-        limit=20
-    )
-
-    # FlashRank ONNX TinyBERT local reranking (< 80ms)
-    return flashrank.rerank(query=query, docs=candidates, top_n=top_k)`,
+                code: `# pgvector cosine search, then FlashRank CPU cross-encoder
+def search_session_documents(query: str, session_id: str, limit: int = 15):
+    vectors = embed_query(query)  # {"gemini": [...3072], "local": [...384]}
+    for col, cast in (("gemini", "halfvec(3072)"), ("local", "vector(384)")):
+        cur.execute(
+            f"SELECT id, text, source, 1 - ({col} <=> %s::{cast}) AS score "
+            f"FROM rag_chunks WHERE {col} IS NOT NULL AND session_id = %s "
+            f"ORDER BY {col} <=> %s::{cast} LIMIT %s",
+            (vec_literal(vectors[col]), session_id, vec_literal(vectors[col]), limit),
+        )
+        merge_dedupe(candidates, cur.fetchall())
+    # FlashRank ONNX local reranking (< 80ms)
+    return flashrank.rerank(query=query, docs=candidates, top_n=5)`,
               },
               {
                 name: "schema.json",
                 language: "json",
                 highlightLines: [3, 7, 10],
                 code: `{
-  "collection": "enterprise_rag",
-  "named_vectors": {
-    "gemini": { "size": 3072, "distance": "Cosine" },
-    "local": { "size": 768, "distance": "Cosine" }
+  "table": "rag_chunks",
+  "vector_columns": {
+    "gemini": { "type": "halfvec(3072)", "index": "hnsw halfvec_cosine_ops" },
+    "local": { "type": "vector(384)", "index": "hnsw vector_cosine_ops" }
   },
   "reranker_model": "ms-marco-MiniLM-L-6-v2",
   "rerank_device": "CPU-ONNX",

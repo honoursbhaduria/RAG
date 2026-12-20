@@ -171,7 +171,7 @@ Reference-free metrics are valuable in production because you often don't have g
 A segment of a document that has been split, embedded, and stored in the vector database. When a user asks a question, the retriever fetches the top-k most similar chunks and passes them to the LLM as context.
 
 ```
-Full document  →  split into chunks  →  stored in Qdrant
+Full document  →  split into chunks  →  stored in pgvector
 User question  →  embed question     →  fetch top-k similar chunks → LLM context
 ```
 

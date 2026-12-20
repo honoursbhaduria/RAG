@@ -14,18 +14,19 @@ The project uses a **Cyclic State Machine** powered by **LangGraph**. Unlike sta
     *   `TECHNICAL`: If the user asks a question about Kubernetes, Intel, or Networking, it generates a refined, optimized search query.
 
 ### 2. 🔍 The Retriever Node
-*   **Services**: Qdrant Cloud (Vector Search) + FlashRank (Local Semantic Reranker)
+*   **Services**: Neon Postgres + pgvector (Vector Search) + FlashRank (Local Semantic Reranker)
 *   **Mechanics: The Two-Stage Retrieval Pipeline**:
-    *   **Stage 1 - Fast Bi-Encoder Retrieval (Qdrant)**:
+    *   **Stage 1 - Fast Bi-Encoder Retrieval (pgvector)**:
         *   We convert the user query into a 3072-dimensional vector using Gemini's `gemini-embedding-2-preview`.
-        *   We perform a **Cosine Similarity** search in Qdrant to find the top **15** candidates.
+        *   If any stored chunks were embedded by the local fallback, the query is also embedded with the local `BAAI/bge-small-en-v1.5` ONNX model (384-dim).
+        *   We perform a **cosine distance** search (`<=>`, HNSW-indexed) on each available vector column of the `rag_chunks` table, restricted by `WHERE session_id = %s`, then merge and de-duplicate to get the top **15** candidates.
         *   *Why?* This is extremely fast (sub-10ms) because it only compares pre-calculated vectors. However, it lacks deep semantic understanding of the relationship between the query and the text.
     *   **Stage 2 - Deep Cross-Encoder Reranking (FlashRank)**:
         *   The top 15 candidates are passed to **FlashRank**, which uses a **Cross-Encoder** model (`ms-marco-MiniLM-L-6-v2`).
         *   Unlike the Bi-Encoder, the Cross-Encoder processes the query and the document *together* at the same time, allowing it to understand nuances like negation, complex relationships, and technical context.
         *   *Why FlashRank?* Normally, Cross-Encoders are heavy and expensive. FlashRank uses highly optimized ONNX models that run **locally on your CPU** with almost zero latency, providing "Gold Standard" reranking without any extra API costs.
     *   **Final Output**: Only the top **5** reranked documents are sent to the LLM. This ensures the LLM receives the most concentrated, high-signal information possible.
-    *   **Zero-Downtime Fallback**: If the FlashRank model fails to load or errors out, the node gracefully falls back to the original Qdrant scores.
+    *   **Zero-Downtime Fallback**: If the FlashRank model fails to load or errors out, the node gracefully falls back to the original pgvector scores.
 
 ### 3. ✍️ The Responder Node
 *   **Model**: Groq (Llama 3.3 70B)

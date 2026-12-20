@@ -55,16 +55,18 @@ const FLOW_STEPS: FlowStep[] = [
     step: 'STAGE 03',
     stepNum: 3,
     title: 'Dense Embeddings',
-    description: 'High-dimensional semantic projections with Gemini 004 (3072-d) and sticky failover to local 768-d Sentence-Transformers.',
+    description: 'High-dimensional semantic projections with Gemini (3072-d) and automatic failover to a local 384-d bge-small-en-v1.5 ONNX model.',
     metric: '3072-D Vector',
     filename: 'embedding.py',
-    code: `async def embed_query(text: str):
+    code: `def embed_documents_with_fallback(chunks: list[str]):
     try:
-        return await gemini_embed(text, model="text-embedding-004")
+        vecs = _gemini_embed_documents(batch)  # 3072-d, backoff
+        results.extend(("gemini", v) for v in vecs)
     except Exception:
-        # Sticky failover to local SentenceTransformers
-        return local_embed(text, model="all-mpnet-base-v2")`,
-    tag: 'Gemini 3072d + 768d Failover',
+        _mark_gemini_failed()  # re-probed after 5 min cooldown
+        # Local ONNX Runtime BAAI/bge-small-en-v1.5, 384-d
+        results.extend(("local", v) for v in _local_encode(batch))`,
+    tag: 'Gemini 3072d + 384d Failover',
     endpoint: 'Cosine Similarity',
     desktopPos: { right: '1%', top: '530px', width: '340px' },
   },
@@ -72,16 +74,16 @@ const FLOW_STEPS: FlowStep[] = [
     step: 'STAGE 04',
     stepNum: 4,
     title: 'Vector Indexing',
-    description: 'Hierarchical Navigable Small World (HNSW) graph indexing in Qdrant with session-isolated payload filters.',
+    description: 'Hierarchical Navigable Small World (HNSW) indexes in pgvector on Neon Postgres, with every chunk tagged by session_id.',
     metric: '< 5ms HNSW',
-    filename: 'qdrant_service.py',
-    code: `async def index_session_chunks(points: list[PointStruct]):
-    await qdrant_client.upsert(
-        collection_name="enterprise_rag",
-        points=points,
-        wait=True
-    )
-    return {"indexed": len(points), "status": "READY"}`,
+    filename: 'vector_store.py',
+    code: `def upsert_chunks(chunks, embedded, source, source_type, session_id):
+    execute_values(cur,
+        "INSERT INTO rag_chunks (id, text, source, source_type, "
+        "session_id, embedder, gemini, local) VALUES %s",
+        rows,
+        template="(%s,%s,%s,%s,%s,%s,%s::halfvec(3072),%s::vector(384))")
+    return len(rows)`,
     tag: 'HNSW Graph Partition',
     endpoint: '< 5ms Latency',
     desktopPos: { right: '2%', bottom: '150px', width: '340px' },
@@ -109,14 +111,17 @@ const FLOW_STEPS: FlowStep[] = [
     title: 'Hybrid Retrieval',
     description: 'Session-scoped vector search preventing cross-chat data leakage and ensuring strict multi-tenant tenant isolation.',
     metric: 'Top-25 Pool',
-    filename: 'retrieval.py',
-    code: `async def hybrid_search(query_vec: list[float], session_id: str):
-    filter_payload = models.Filter(must=[
-        models.FieldCondition(key="session_id", match=models.MatchValue(value=session_id))
-    ])
-    return await qdrant.search("enterprise_rag", query_vec, query_filter=filter_payload, limit=25)`,
+    filename: 'vector_store.py',
+    code: `def search_session_documents(query: str, session_id: str, limit=25):
+    vec = vec_literal(embed_query(query)["gemini"])
+    cur.execute(
+        "SELECT id, text, source, 1 - (gemini <=> %s::halfvec(3072)) AS score "
+        "FROM rag_chunks WHERE gemini IS NOT NULL AND session_id = %s "
+        "ORDER BY gemini <=> %s::halfvec(3072) LIMIT %s",
+        (vec, session_id, vec, limit))
+    return cur.fetchall()`,
     tag: 'Session-Isolated Recall',
-    endpoint: 'Hybrid Qdrant Search',
+    endpoint: 'pgvector Cosine Search',
     desktopPos: { left: '2%', bottom: '150px', width: '340px' },
   },
   {

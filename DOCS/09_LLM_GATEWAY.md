@@ -437,9 +437,9 @@ In our FastAPI backend, the gateway wraps the LLM before it reaches LangGraph:
 ```mermaid
 flowchart TD
     A([POST /query]) --> B[Portkey Gateway\ncheck cache · retry · fallback]
-    B -- Cache HIT --> C([Return instantly\nno LangGraph, no Qdrant])
+    B -- Cache HIT --> C([Return instantly\nno LangGraph, no pgvector])
     B -- Cache MISS,\nPassed rules --> D[LangGraph Agent\nPlanner → Retriever → Responder]
-    D --> E[Qdrant Search\ntop-15 chunks]
+    D --> E[pgvector Search\ntop-15 chunks]
     E --> F[FlashRank Reranking\ntop-5 chunks]
     F --> G[Groq via Portkey\ngenerate answer]
     G --> H([Return answer + sources])

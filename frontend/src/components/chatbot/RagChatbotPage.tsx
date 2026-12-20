@@ -59,12 +59,12 @@ const STARTER_PROMPTS = [
   {
     title: 'HNSW & FlashRank Rerank',
     desc: 'What is HNSW vector indexing and why is FlashRank reranking used?',
-    query: 'Explain HNSW graph clustering in Qdrant and why two-stage FlashRank cross-encoder reranking is required for high precision.',
+    query: 'Explain HNSW indexing in pgvector and why two-stage FlashRank cross-encoder reranking is required for high precision.',
   },
   {
     title: 'Dual Embeddings Strategy',
-    desc: 'Compare dense 3072-dim embeddings vs local Sentence-Transformers.',
-    query: 'How does the system leverage Gemini 3072-dim dense embeddings alongside local 768-dim all-mpnet-base-v2 failover?',
+    desc: 'Compare dense 3072-dim embeddings vs local bge-small ONNX.',
+    query: 'How does the system leverage Gemini 3072-dim dense embeddings alongside local 384-dim bge-small-en-v1.5 failover?',
   },
 ];
 
@@ -579,7 +579,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
                         <span className="truncate" title={doc.filename}>{doc.filename}</span>
                       </div>
                       <p className="text-[10px] font-mono text-neutral-400 mt-1">
-                        {doc.chunksCount || 1} chunks • Qdrant HNSW
+                        {doc.chunksCount || 1} chunks • pgvector HNSW
                       </p>
                     </div>
                     <button
@@ -803,7 +803,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
                       Saved Documents in this Chat
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-neutral-800 text-neutral-400 border border-neutral-700">
-                      Session Isolated • Qdrant Vectors & Database
+                      Session Isolated • pgvector & Neon Postgres
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap mt-1">
@@ -1016,7 +1016,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
               <span className="text-xs font-mono">
                 {activeTab === 'code'
                   ? 'Compiling code solution via Groq LPU...'
-                  : 'Orchestrating LangGraph StateGraph • Querying Qdrant • Reranking via FlashRank...'}
+                  : 'Orchestrating LangGraph StateGraph • Querying pgvector • Reranking via FlashRank...'}
               </span>
             </div>
           )}
@@ -1270,7 +1270,7 @@ export const RagChatbotPage: React.FC<RagChatbotPageProps> = ({ onBack }) => {
                     className="w-full accent-blue-500 cursor-pointer"
                   />
                   <p className="text-[10px] text-neutral-500 font-mono">
-                    Number of Qdrant vector chunks to rerank via FlashRank
+                    Number of pgvector chunks to rerank via FlashRank
                   </p>
                 </div>
 

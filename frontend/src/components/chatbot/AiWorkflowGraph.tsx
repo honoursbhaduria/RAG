@@ -83,30 +83,30 @@ const PIPELINE_STAGES: PipelineStage[] = [
     summary:
       'Transforms text chunks into dense mathematical vector representations. Uses high-dimension Google Gemini vectors with an automatic local fallback.',
     details: [
-      'Primary Vector: Google Gemini text-embedding-004 generating 3072-dimensional semantic embeddings.',
-      'Local Failover: Offline Sentence-Transformers (all-mpnet-base-v2, 768-dim) ensures high availability if cloud APIs timeout.',
-      'Both vectors are stored alongside each point in Qdrant collections for hybrid similarity matching.',
+      'Primary Vector: Google Gemini gemini-embedding-2-preview generating 3072-dimensional semantic embeddings, with exponential backoff on rate limits.',
+      'Local Failover: BAAI/bge-small-en-v1.5 on ONNX Runtime (384-dim), loaded lazily, keeps ingestion running if Gemini fails; Gemini is re-probed after a 5-minute cooldown.',
+      'Each chunk is stored in one pgvector table (rag_chunks) on Neon Postgres, in the vector column matching the model that embedded it.',
     ],
     specs: [
       { label: 'Primary Embedder', val: 'Gemini 3072-dim dense' },
-      { label: 'Local Fallback', val: 'Sentence-Transformers 768-dim' },
+      { label: 'Local Fallback', val: 'bge-small ONNX 384-dim' },
       { label: 'Distance Metric', val: 'Cosine Similarity' },
     ],
   },
   {
     stage: 'STAGE 05',
     badge: 'VECTOR STORAGE & SEARCH',
-    title: 'Qdrant HNSW Clustered Retrieval',
+    title: 'pgvector HNSW Retrieval',
     summary:
       'Executes high-speed approximate nearest-neighbor search across indexed vector points filtered strictly by session_id.',
     details: [
-      'Clustered HNSW (Hierarchical Navigable Small World) graph yields sub-10ms search over millions of vectors.',
-      'Session-scoped filtering guarantees queries only search documents attached to the active chat session.',
+      'HNSW (Hierarchical Navigable Small World) indexes on each vector column give fast cosine search via the <=> operator.',
+      'A SQL WHERE session_id filter guarantees queries only search documents attached to the active chat session.',
       'Cross-document retrieval aggregates top candidate chunks across all uploaded files in that chat.',
     ],
     specs: [
-      { label: 'Indexing Engine', val: 'Qdrant HNSW Clustered Graph' },
-      { label: 'Filter Mechanism', val: 'Exact session_id payload match' },
+      { label: 'Indexing Engine', val: 'pgvector HNSW on Neon Postgres' },
+      { label: 'Filter Mechanism', val: 'SQL WHERE session_id = %s' },
       { label: 'Search Latency', val: 'Sub-10ms' },
     ],
   },
@@ -229,24 +229,24 @@ const NODES: NodeData[] = [
     category: 'Retrieval',
     badge: 'STAGE 02',
     description:
-      'Generates high-dimensional semantic vectors via Gemini (3072-dim) with local Sentence-Transformers failover, scoped exclusively to session documents.',
+      'Generates high-dimensional semantic vectors via Gemini (3072-dim) with local bge-small ONNX (384-dim) failover, scoped exclusively to session documents.',
     specs: [
-      { label: 'Dense Embeddings', val: 'Gemini 3072d / all-mpnet 768d' },
+      { label: 'Dense Embeddings', val: 'Gemini 3072d / bge-small 384d' },
       { label: 'Similarity Metric', val: 'Cosine Distance' },
       { label: 'Scope', val: 'Strict Chat Session Chunks' },
     ],
     status: 'Ready',
   },
   {
-    id: 'qdrant',
-    name: 'Qdrant Vector Engine',
+    id: 'pgvector',
+    name: 'pgvector Vector Engine',
     category: 'Retrieval',
     badge: 'STORAGE',
     description:
-      'High-throughput HNSW indexed vector database. Performs clustered nearest-neighbor search with multi-tenant session_id payload filtering.',
+      'Neon Postgres with the pgvector extension. HNSW-indexed cosine search over the rag_chunks table with multi-tenant session_id filtering.',
     specs: [
       { label: 'Index Architecture', val: 'Hierarchical Navigable Small World' },
-      { label: 'Payload Filtering', val: 'session_id + filename Partition' },
+      { label: 'Row Filtering', val: 'session_id + source B-tree indexes' },
       { label: 'Search Latency', val: 'Sub-10ms' },
     ],
     status: 'Ready',
@@ -581,8 +581,8 @@ export const AiWorkflowGraph: React.FC<AiWorkflowGraphProps> = ({ onClose }) => 
                     result: 'Dispatches retrieval branch or document summary.',
                   },
                   {
-                    step: '04. Multi-Vector Qdrant Query',
-                    action: 'Dense 3072-dim embeddings searched over HNSW cluster filtered strictly by session_id.',
+                    step: '04. Multi-Vector pgvector Query',
+                    action: 'Dense embeddings searched over pgvector HNSW indexes, filtered strictly by session_id.',
                     result: 'Top candidate chunks retrieved within 8ms.',
                   },
                   {
@@ -622,7 +622,7 @@ export const AiWorkflowGraph: React.FC<AiWorkflowGraphProps> = ({ onClose }) => 
         {/* Modal Footer */}
         <div className="px-4 sm:px-6 py-3 border-t border-neutral-800 bg-[#141419] flex items-center justify-between text-[11px] font-mono text-neutral-500">
           <span className="hidden sm:inline">
-            LangGraph Cyclic State Machine • Zero-Trust Guardrails • Qdrant HNSW • FlashRank Reranker
+            LangGraph Cyclic State Machine • Zero-Trust Guardrails • pgvector HNSW • FlashRank Reranker
           </span>
           <span className="sm:hidden">Cognivault Architecture</span>
           <button

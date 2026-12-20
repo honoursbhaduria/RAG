@@ -10,7 +10,7 @@ In an Agentic system, "Why did the AI say that?" is the most important question.
 Logfire provides distributed tracing for the entire infrastructure. It tracks:
 *   **API Latency**: How long the backend takes to respond.
 *   **Parsing Steps**: Exactly which parser (pypdf, BS4, python-docx) was used for which file.
-*   **Database Queries**: Time taken to retrieve results from Qdrant.
+*   **Database Queries**: Time taken to retrieve results from pgvector (Neon Postgres). `GET /diagnostic` also reports `vector_store` health, e.g. `ok (pgvector, N chunks)`.
 
 ### 2. LangSmith (LLM Orchestration)
 LangSmith is specialized for the "Agentic" part of the project. It records:
@@ -27,7 +27,7 @@ graph TD
     UI[Streamlit UI] -->|Trace ID| Backend[FastAPI Backend]
     Backend -->|Span| Logfire{Logfire}
     Backend -->|Trace| LangSmith{LangSmith}
-    Backend -->|Query| Qdrant[(Qdrant)]
+    Backend -->|Query| PGV[(Neon pgvector)]
     Backend -->|Model| Groq((Groq))
     
     subgraph Dashboard

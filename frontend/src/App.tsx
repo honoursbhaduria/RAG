@@ -68,10 +68,10 @@ const partnerLogos: LogoItem[] = [
     node: (
       <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
         <IconDatabase className="w-6 h-6 stroke-[1.75]" />
-        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Qdrant</span>
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">pgvector</span>
       </div>
     ),
-    title: "Qdrant",
+    title: "pgvector",
   },
   {
     node: (
@@ -393,7 +393,7 @@ export default function App() {
                       {'    '}intent = <span className="text-[#c678dd]">await</span> classify_intent(state[<span className="text-[#98c379]">"current_query"</span>]){'\n'}
                       {'    '}<span className="text-[#c678dd]">if</span> intent == <span className="text-[#98c379]">"CONVERSATIONAL"</span>:{'\n'}
                       {'        '}<span className="text-[#c678dd]">return</span> &#123;<span className="text-[#98c379]">"route"</span>: <span className="text-[#98c379]">"responder"</span>&#125;{'\n'}
-                      {'    '}<span className="text-[#c678dd]">return</span> &#123;<span className="text-[#98c379]">"plan"</span>: [<span className="text-[#98c379]">"qdrant"</span>, <span className="text-[#98c379]">"flashrank"</span>], <span className="text-[#98c379]">"route"</span>: <span className="text-[#98c379]">"retriever"</span>&#125;
+                      {'    '}<span className="text-[#c678dd]">return</span> &#123;<span className="text-[#98c379]">"plan"</span>: [<span className="text-[#98c379]">"pgvector"</span>, <span className="text-[#98c379]">"flashrank"</span>], <span className="text-[#98c379]">"route"</span>: <span className="text-[#98c379]">"retriever"</span>&#125;
                     </code>
                   </pre>
                   <div className="px-4 py-2.5 bg-[#161616] border-t border-neutral-800/60 flex items-center justify-between text-[11px] font-mono text-neutral-400 shrink-0">
@@ -447,9 +447,9 @@ export default function App() {
             <div className="w-full h-full flex flex-col">
               <div className="bg-panel-bg rounded-[24px] sm:rounded-[32px] p-6 sm:p-8 flex flex-col justify-between group border border-line/40 hover:border-line/70 transition-colors duration-300 h-full">
                 <div className="min-h-[110px] sm:min-h-[120px] flex flex-col">
-                  <h4 className="font-h3 text-xl sm:text-2xl font-semibold mb-2 text-text">Hybrid Named Vectors & FlashRank</h4>
+                  <h4 className="font-h3 text-xl sm:text-2xl font-semibold mb-2 text-text">Dual-Column pgvector & FlashRank</h4>
                   <p className="font-body-md text-sm sm:text-base text-muted leading-relaxed">
-                    Single Qdrant collection with 3072-dim Gemini embeddings and sticky failover to local Sentence-Transformers 768-dim (all-mpnet-base-v2), followed by sub-100ms FlashRank CPU cross-encoder reranking.
+                    One pgvector table on Neon Postgres with 3072-dim Gemini embeddings and automatic failover to a local 384-dim bge-small-en-v1.5 model on ONNX Runtime, followed by sub-100ms FlashRank CPU cross-encoder reranking.
                   </p>
                 </div>
 
@@ -460,22 +460,22 @@ export default function App() {
                       <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]/90"></span>
                       <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]/90"></span>
                       <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]/90"></span>
-                      <span className="ml-2 font-mono text-xs text-neutral-400">retrieval.py</span>
+                      <span className="ml-2 font-mono text-xs text-neutral-400">vector_store.py</span>
                     </div>
                     <span className="text-[10px] font-mono uppercase text-neutral-500 font-medium">python</span>
                   </div>
                   <pre className="p-4 font-mono text-[11px] sm:text-xs leading-relaxed text-neutral-300 overflow-x-auto flex-1 flex items-center">
                     <code>
-                      <span className="text-[#c678dd]">async def</span> <span className="text-[#61afef]">search_enterprise</span>(query: str):{'\n'}
-                      {'    '}gemini_v, local_v = <span className="text-[#c678dd]">await</span> embed_dual(query){'\n'}
-                      {'    '}candidates = <span className="text-[#c678dd]">await</span> qdrant.query_points({'\n'}
-                      {'        '}<span className="text-[#98c379]">"enterprise_rag"</span>, vectors=&#123;<span className="text-[#98c379]">"gemini"</span>: gemini_v&#125;{'\n'}
-                      {'    '}){'\n'}
-                      {'    '}<span className="text-[#c678dd]">return</span> flashrank.rerank(query, candidates, top_n=5)
+                      <span className="text-[#c678dd]">def</span> <span className="text-[#61afef]">search_session</span>(query: str, session_id: str):{'\n'}
+                      {'    '}vec = embed_query(query)[<span className="text-[#98c379]">"gemini"</span>]{'\n'}
+                      {'    '}cur.execute(<span className="text-[#98c379]">"SELECT text, 1 - (gemini &lt;=&gt; %s) AS score "</span>{'\n'}
+                      {'        '}<span className="text-[#98c379]">"FROM rag_chunks WHERE session_id = %s "</span>{'\n'}
+                      {'        '}<span className="text-[#98c379]">"ORDER BY gemini &lt;=&gt; %s LIMIT 15"</span>, (vec, session_id, vec)){'\n'}
+                      {'    '}<span className="text-[#c678dd]">return</span> flashrank.rerank(query, cur.fetchall(), top_n=5)
                     </code>
                   </pre>
                   <div className="px-4 py-2.5 bg-[#161616] border-t border-neutral-800/60 flex items-center justify-between text-[11px] font-mono text-neutral-400 shrink-0">
-                    <span className="text-purple-400">Dual: 3072d + 768d failover</span>
+                    <span className="text-purple-400">pgvector HNSW: 3072d + 384d</span>
                     <span className="text-neutral-500">ONNX TinyBERT (&lt;80ms)</span>
                   </div>
                 </div>

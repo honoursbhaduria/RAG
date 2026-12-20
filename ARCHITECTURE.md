@@ -29,7 +29,7 @@ graph LR
     %% ── Retrieval ────────────────────────────────────────────────────────────
     subgraph RETRIEVAL ["🔎  Retrieval Layer"]
         direction TB
-        QD[("🗄️ Qdrant Cloud\nVector DB")]
+        QD[("🗄️ Neon pgvector\nrag_chunks · HNSW")]
         FR["⚡ FlashRank\nLocal Reranker"]
     end
 
@@ -46,7 +46,7 @@ graph LR
         direction TB
         LOADER["Document Loaders\nPDF · HTML · DOCX · PPTX · TXT"]
         PARSED[("📁 processed_data/\nLocal JSON Chunks")]
-        EMB["🔢 Gemini Embeddings\ngemini-embedding-2-preview · 3072-dim"]
+        EMB["🔢 Gemini Embeddings\ngemini-embedding-2-preview · 3072-dim\nfallback: bge-small ONNX · 384-dim"]
     end
 
     %% ── Observability ────────────────────────────────────────────────────────
@@ -148,7 +148,7 @@ graph TB
 
     subgraph KNOWLEDGE ["4. Knowledge & LLMs"]
         direction LR
-        QD[("🗄️ Qdrant Cloud\nVector DB")]
+        QD[("🗄️ Neon pgvector\nrag_chunks · HNSW")]
         FR["⚡ FlashRank\nLocal Reranker"]
         PK["🔀 Portkey Gateway\nRouting + Fallback"]
         G1["🦙 Groq Primary\nLlama 3.3 · 70B"]
@@ -159,7 +159,7 @@ graph TB
         direction LR
         LOAD["Document Loaders\nPDF · HTML · DOCX · PPTX · TXT"]
         PROC[("📁 processed_data/\nLocal JSON Chunks")]
-        EMB["🔢 Gemini Embeddings\ngemini-embedding-2-preview · 3072-dim"]
+        EMB["🔢 Gemini Embeddings\ngemini-embedding-2-preview · 3072-dim\nfallback: bge-small ONNX · 384-dim"]
     end
 
     subgraph EVALS ["6. Evaluation Suite  —  RAGAS"]
@@ -237,7 +237,7 @@ graph TB
     A["🖥️ 1. Streamlit UI\nChat + Eval App"]
     B["⚡ 2. FastAPI + 🛡️ NeMo Guardrails"]
     C["🧠 3. LangGraph Agent\nPlanner → Retriever → Responder"]
-    D["🗄️ 4. Qdrant Cloud\n+ FlashRank Reranker"]
+    D["🗄️ 4. Neon pgvector\n+ FlashRank Reranker"]
     E["🌐 5. Portkey Gateway\nGroq Llama 3.3 70B · Fallback 8B"]
     F["📥 6. Data Ingestion\nLocal Parsers · Gemini Embeddings · processed_data/"]
     G["🧪 7. RAGAS Evals\nFaithfulness · Precision · Recall · Correctness"]
