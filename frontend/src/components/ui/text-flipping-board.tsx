@@ -43,6 +43,7 @@ interface CellState {
   isFlipping: boolean;
   accent: AccentColor | null;
   prevAccent: AccentColor | null;
+  step: number;
 }
 
 const FlapCell = React.memo(
@@ -63,6 +64,7 @@ const FlapCell = React.memo(
       isFlipping: false,
       accent: null,
       prevAccent: null,
+      step: 0,
     });
 
     const curRef = useRef(" ");
@@ -106,6 +108,7 @@ const FlapCell = React.memo(
           current: nextChar,
           accent: nextAccent,
           isFlipping: true,
+          step: prev.step + 1,
         }));
 
         curRef.current = nextChar;
@@ -185,7 +188,7 @@ const FlapCell = React.memo(
           {/* Flipping top flap */}
           {state.isFlipping && (
             <div
-              key={`t-${state.current}`}
+              key={`t-${state.step}`}
               className={cn(
                 "absolute inset-x-0 top-0 z-10 h-[calc(50%-0.5px)] origin-bottom overflow-hidden rounded-t-[2px] md:rounded-t-[3px] backface-hidden animate-flap-top",
                 flapTopBg,
@@ -205,7 +208,7 @@ const FlapCell = React.memo(
           {/* Flipping bottom flap */}
           {state.isFlipping && (
             <div
-              key={`b-${state.current}`}
+              key={`b-${state.step}`}
               className={cn(
                 "absolute inset-x-0 bottom-0 z-10 h-[calc(50%-0.5px)] origin-top overflow-hidden rounded-b-[2px] md:rounded-b-[3px] backface-hidden animate-flap-bottom",
                 bottomBg,

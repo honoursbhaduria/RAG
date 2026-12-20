@@ -58,8 +58,11 @@ export const RippleGrid: React.FC<RippleGridProps> = ({
     };
 
     const renderer = new Renderer({
-      dpr: Math.min(window.devicePixelRatio, 2),
-      alpha: true
+      // Full-screen fragment shader: cap DPR so 3x/4x screens don't fill 2-4x more pixels per frame.
+      dpr: Math.min(window.devicePixelRatio || 1, 1.5),
+      alpha: true,
+      antialias: false,
+      powerPreference: 'high-performance'
     });
     const gl = renderer.gl;
     gl.enable(gl.BLEND);
@@ -229,12 +232,20 @@ void main() {
     const program = new Program(gl, { vertex: vert, fragment: frag, uniforms });
     const mesh = new Mesh(gl, { geometry, program });
 
+    let lastW = 0;
+    let lastH = 0;
     const resize = () => {
       if (!containerRef.current) return;
       const w = containerRef.current.clientWidth || 300;
       const h = containerRef.current.clientHeight || 300;
+      // Resizing the canvas clears it; skip no-op resizes (ResizeObserver + window resize both fire).
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
       renderer.setSize(w, h);
       uniforms.iResolution.value = [w, h];
+      // Repaint immediately so the cleared canvas never shows as a blank flash.
+      renderer.render({ scene: mesh });
     };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -266,7 +277,6 @@ void main() {
       mouseInfluenceRef.current = 0.0;
     };
 
-    window.addEventListener('resize', resize);
     const ro = new ResizeObserver(() => resize());
     if (containerRef.current) {
       ro.observe(containerRef.current);
@@ -282,31 +292,70 @@ void main() {
     }
     resize();
 
-    let animationFrameId: number;
+    // Delta-time based loop that only runs while the grid is on screen and the tab is visible.
+    // Time is accumulated (not taken from the rAF timestamp) so pausing/resuming never makes the grid jump.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    let animationFrameId = 0;
+    let lastTs: number | null = null;
+    let elapsed = 0;
+    let inView = true;
+    let running = false;
+
     const render = (t: number) => {
-      uniforms.iTime.value = t * 0.001;
+      const dt = lastTs === null ? 0 : Math.min((t - lastTs) / 1000, 0.1);
+      lastTs = t;
+      if (!reduceMotion) elapsed += dt;
+      uniforms.iTime.value = elapsed;
 
-      const lerpFactor = 0.1;
-      mousePositionRef.current.x += (targetMouseRef.current.x - mousePositionRef.current.x) * lerpFactor;
-      mousePositionRef.current.y += (targetMouseRef.current.y - mousePositionRef.current.y) * lerpFactor;
-
-      const currentInfluence = uniforms.mouseInfluence.value;
-      const targetInfluence = mouseInfluenceRef.current;
-      uniforms.mouseInfluence.value += (targetInfluence - currentInfluence) * 0.05;
-
+      // Frame-rate independent smoothing (same feel as 0.1 / 0.05 per frame at 60fps).
+      const posLerp = 1 - Math.pow(1 - 0.1, dt * 60);
+      const inflLerp = 1 - Math.pow(1 - 0.05, dt * 60);
+      mousePositionRef.current.x += (targetMouseRef.current.x - mousePositionRef.current.x) * posLerp;
+      mousePositionRef.current.y += (targetMouseRef.current.y - mousePositionRef.current.y) * posLerp;
+      uniforms.mouseInfluence.value += (mouseInfluenceRef.current - uniforms.mouseInfluence.value) * inflLerp;
       uniforms.mousePosition.value = [mousePositionRef.current.x, mousePositionRef.current.y];
 
       renderer.render({ scene: mesh });
       animationFrameId = requestAnimationFrame(render);
     };
 
-    animationFrameId = requestAnimationFrame(render);
+    const start = () => {
+      if (running || !inView || document.hidden) return;
+      running = true;
+      lastTs = null;
+      animationFrameId = requestAnimationFrame(render);
+    };
+    const stop = () => {
+      if (!running) return;
+      running = false;
+      cancelAnimationFrame(animationFrameId);
+    };
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        inView = entry.isIntersecting;
+        if (inView) start();
+        else stop();
+      },
+      { rootMargin: '100px' }
+    );
+    io.observe(containerRef.current);
+
+    const handleVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    renderer.render({ scene: mesh });
+    start();
 
     const container = containerRef.current;
     return () => {
-      cancelAnimationFrame(animationFrameId);
-      window.removeEventListener('resize', resize);
+      stop();
       ro.disconnect();
+      io.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (mouseInteraction && container) {
         container.removeEventListener('mousemove', handleMouseMove);
         container.removeEventListener('mouseenter', handleMouseEnter);

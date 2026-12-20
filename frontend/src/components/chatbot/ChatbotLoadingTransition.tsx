@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import AstronautLoader from '@/components/ui/astronaut-loader';
 import TextWaveLoader from '@/components/ui/text-wave-loader';
 
@@ -13,20 +13,31 @@ export const ChatbotLoadingTransition: React.FC<ChatbotLoadingTransitionProps> =
 }) => {
   const [isFinishing, setIsFinishing] = useState(false);
 
+  // Keep the latest callback in a ref so a new inline onComplete from the parent doesn't restart
+  // the timers, and clear the inner timer too so it can't fire after unmount.
+  const onCompleteRef = useRef(onComplete);
   useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    let finishTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       setIsFinishing(true);
-      setTimeout(() => {
-        onComplete();
+      finishTimer = setTimeout(() => {
+        onCompleteRef.current();
       }, 400);
     }, durationMs);
 
-    return () => clearTimeout(timer);
-  }, [durationMs, onComplete]);
+    return () => {
+      clearTimeout(timer);
+      if (finishTimer) clearTimeout(finishTimer);
+    };
+  }, [durationMs]);
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-black text-neutral-100 overflow-hidden select-none transition-all duration-400 ease-in-out ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-black text-neutral-100 overflow-hidden select-none transition-[opacity,transform] duration-400 ease-in-out ${
         isFinishing ? 'opacity-0 scale-[0.98]' : 'opacity-100 scale-100'
       }`}
     >

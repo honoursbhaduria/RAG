@@ -48,12 +48,12 @@ export const Timeline = ({
   });
 
   const lineHeight = Math.max(0, height - 100);
-  const heightTransform = useTransform(scrollYProgress, [0, 1], [0, lineHeight]);
+  // Animate the progress beam with scaleY (compositor-only) instead of height (layout + paint every frame).
   const opacityTransform = useTransform(scrollYProgress, [0, 0.1], [0, 1]);
 
   return (
     <div
-      className={`w-full bg-[#121212] text-white font-sans px-3 sm:px-6 md:px-10 transition-colors overflow-hidden rounded-[24px] sm:rounded-[32px] md:rounded-[48px] border border-white/5 ${className}`}
+      className={`w-full bg-[#121212] text-white font-sans px-3 sm:px-6 md:px-10 overflow-clip rounded-[24px] sm:rounded-[32px] md:rounded-[48px] border border-white/5 ${className}`}
       ref={containerRef}
     >
       <div className="max-w-7xl mx-auto py-10 sm:py-16 md:py-20 px-1 sm:px-4 md:px-8 lg:px-10">
@@ -110,10 +110,12 @@ export const Timeline = ({
         >
           <motion.div
             style={{
-              height: heightTransform,
+              height: lineHeight,
+              scaleY: scrollYProgress,
               opacity: opacityTransform,
+              transformOrigin: "top",
             }}
-            className="absolute inset-x-0 top-0 w-[2px] bg-gradient-to-t from-purple-500 via-blue-500 to-transparent from-[0%] via-[10%] rounded-full"
+            className="absolute inset-x-0 top-0 w-[2px] will-change-transform bg-gradient-to-t from-purple-500 via-blue-500 to-transparent from-[0%] via-[10%] rounded-full"
           />
         </div>
       </div>

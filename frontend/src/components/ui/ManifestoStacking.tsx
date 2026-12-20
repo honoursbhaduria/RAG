@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { motion, useScroll, useTransform, MotionValue } from 'motion/react';
+import { motion, useScroll, useSpring, useTransform, MotionValue } from 'motion/react';
 import RedNetworkGlobe from '@/components/ui/red-network-globe';
 
 interface ManifestoLine {
@@ -55,7 +55,7 @@ const ManifestoCard: React.FC<ManifestoCardProps> = ({ line, index, scrollYProgr
   return (
     <motion.div
       style={{ y, opacity, scale }}
-      className="w-full bg-[#FFFFFF]/95 sm:bg-[#FFFFFF]/90 rounded-[18px] sm:rounded-[22px] border border-[#D9D7D0] px-5 py-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-baseline gap-2.5 sm:gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] backdrop-blur-sm will-change-transform"
+      className="w-full bg-[#FFFFFF]/95 sm:bg-[#FFFFFF]/90 rounded-[18px] sm:rounded-[22px] border border-[#D9D7D0] px-5 py-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-baseline gap-2.5 sm:gap-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] will-change-transform [backface-visibility:hidden]"
     >
       <div className="flex items-center gap-2 sm:min-w-[150px] shrink-0">
         <span className="font-mono text-[10px] font-bold text-neutral-600 bg-neutral-100 border border-neutral-200/80 px-2 py-0.5 rounded-md">
@@ -82,9 +82,17 @@ export const ManifestoStacking: React.FC = () => {
 
   // Extended 360vh runway ensures the text stacks progressively from scroll
   // AND remains visible for an extended period (0.52 -> 1.0) without disappearing instantly
-  const { scrollYProgress } = useScroll({
+  const { scrollYProgress: rawProgress } = useScroll({
     target: containerRef,
     offset: ['start start', 'end end'],
+  });
+  // Light spring smooths out stepped mouse-wheel input so the cards glide instead of
+  // jumping 40px at a time; tuned to settle fast enough that it never feels laggy.
+  const scrollYProgress = useSpring(rawProgress, {
+    stiffness: 260,
+    damping: 40,
+    mass: 0.35,
+    restDelta: 0.0005,
   });
 
   return (

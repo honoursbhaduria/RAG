@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Loader from './astronaut-loader';
 
 interface FlowStep {
@@ -157,7 +157,7 @@ const FLOW_STEPS: FlowStep[] = [
 const FlowchartCard: React.FC<{ step: FlowStep; className?: string }> = ({ step, className = '' }) => {
   return (
     <div
-      className={`bg-panel-bg rounded-[22px] sm:rounded-[26px] p-4 sm:p-5 flex flex-col justify-between border border-line/50 hover:border-line/80 transition-all duration-200 shadow-sm ${className}`}
+      className={`bg-panel-bg rounded-[22px] sm:rounded-[26px] p-4 sm:p-5 flex flex-col justify-between border border-line/50 hover:border-line/80 transition-colors duration-200 shadow-sm ${className}`}
     >
       {/* Card Header & Description */}
       <div className="flex flex-col mb-3">
@@ -205,7 +205,51 @@ const FlowchartCard: React.FC<{ step: FlowStep; className?: string }> = ({ step,
   );
 };
 
+const XL_QUERY = '(min-width: 1280px)';
+
+// Only one of the desktop/mobile layouts is visible at a time; mounting the 2.3MB astronaut
+// Lottie in both (one hidden with display:none) doubled the parse + SVG DOM cost.
+const useIsXl = () => {
+  const [isXl, setIsXl] = useState(() =>
+    typeof window !== 'undefined' && !!window.matchMedia ? window.matchMedia(XL_QUERY).matches : true
+  );
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mql = window.matchMedia(XL_QUERY);
+    const onChange = () => setIsXl(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  return isXl;
+};
+
 export const RagFlowchartSection: React.FC = () => {
+  const isXl = useIsXl();
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  // Pause the 8 SMIL dot animations while the diagram is offscreen / tab hidden so the large
+  // connector SVG isn't repainted every frame for nothing.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof svg.pauseAnimations !== 'function') return;
+    let inView = false;
+    const sync = () => {
+      if (inView && !document.hidden) svg.unpauseAnimations();
+      else svg.pauseAnimations();
+    };
+    const io = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      sync();
+    });
+    io.observe(svg);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      io.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [isXl]);
+
   return (
     <div className="w-full relative bg-page-bg py-12 sm:py-16 md:py-24 select-none">
       {/* Section Header */}
@@ -228,6 +272,7 @@ export const RagFlowchartSection: React.FC = () => {
       <div className="hidden xl:block relative w-full max-w-[1680px] h-[1420px] mx-auto overflow-hidden">
         {/* SVG Flowchart Connectors (Circular flow arrows connecting 01 -> 02 -> ... -> 08 -> 01) */}
         <svg
+          ref={svgRef}
           className="absolute inset-0 w-full h-full pointer-events-none z-0"
           viewBox="0 0 1600 1420"
           fill="none"
@@ -371,7 +416,7 @@ export const RagFlowchartSection: React.FC = () => {
           className="absolute z-20 pointer-events-none select-none flex flex-col items-center justify-center"
           style={{ left: '50%', top: '710px', transform: 'translate(-50%, -50%)' }}
         >
-          <Loader size={290} />
+          {isXl && <Loader size={290} />}
         </div>
 
         {/* 8 Flowchart Cards positioned circularly around the astronaut */}
@@ -393,7 +438,7 @@ export const RagFlowchartSection: React.FC = () => {
       <div className="block xl:hidden w-full max-w-4xl mx-auto px-4 sm:px-6">
         {/* Central 3D Astronaut Anchor */}
         <div className="flex flex-col items-center justify-center mb-8 sm:mb-12">
-          <Loader size={190} />
+          {!isXl && <Loader size={190} />}
           <span className="font-mono text-[11px] uppercase tracking-wider text-muted font-semibold mt-2">
             Central Cognitive Core
           </span>

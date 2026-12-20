@@ -37,6 +37,116 @@ import {
 
 type AppView = 'landing' | 'loading' | 'skeleton' | 'chat';
 
+// Static data lives at module level so the memoized LogoLoop/GooeyNav don't get new props
+// (and re-measure / re-render) every time App re-renders.
+const navItems = [
+  { name: "Pipeline", link: "#pipeline" },
+  { name: "Architecture", link: "#architecture" },
+  { name: "Subsystems", link: "#subsystems" },
+];
+
+const partnerLogos: LogoItem[] = [
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconBrain className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">LangGraph</span>
+      </div>
+    ),
+    title: "LangGraph",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconShieldCheck className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">NVIDIA NeMo</span>
+      </div>
+    ),
+    title: "NVIDIA NeMo",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconDatabase className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Qdrant</span>
+      </div>
+    ),
+    title: "Qdrant",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconCpu className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Groq LPUs</span>
+      </div>
+    ),
+    title: "Groq LPUs",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconSparkles className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Gemini 3072d</span>
+      </div>
+    ),
+    title: "Gemini 3072d",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconBolt className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">FlashRank</span>
+      </div>
+    ),
+    title: "FlashRank",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconBrandOpenai className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Portkey AI</span>
+      </div>
+    ),
+    title: "Portkey AI",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconActivity className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Logfire</span>
+      </div>
+    ),
+    title: "Logfire",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconChartBar className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">LangSmith</span>
+      </div>
+    ),
+    title: "LangSmith",
+  },
+  {
+    node: (
+      <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
+        <IconServer className="w-6 h-6 stroke-[1.75]" />
+        <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">FastAPI</span>
+      </div>
+    ),
+    title: "FastAPI",
+  },
+];
+
+const gooeyNavItems = [
+  { label: "Pipeline", href: "#pipeline" },
+  { label: "Architecture", href: "#architecture" },
+  { label: "Subsystems", href: "#subsystems" },
+];
+
+const gooeyNavColors = [1, 2, 3, 1, 2, 3, 1, 4];
+const gooeyNavDistances: [number, number] = [90, 10];
+
 export default function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [view, setView] = useState<AppView>('landing');
@@ -59,115 +169,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
-  const navItems = [
-    { name: "Pipeline", link: "#pipeline" },
-    { name: "Architecture", link: "#architecture" },
-    { name: "Subsystems", link: "#subsystems" },
-  ];
-
-  const partnerLogos: LogoItem[] = [
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconBrain className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">LangGraph</span>
-        </div>
-      ),
-      title: "LangGraph",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconShieldCheck className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">NVIDIA NeMo</span>
-        </div>
-      ),
-      title: "NVIDIA NeMo",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconDatabase className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Qdrant</span>
-        </div>
-      ),
-      title: "Qdrant",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconCpu className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Groq LPUs</span>
-        </div>
-      ),
-      title: "Groq LPUs",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconSparkles className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Gemini 3072d</span>
-        </div>
-      ),
-      title: "Gemini 3072d",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconBolt className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">FlashRank</span>
-        </div>
-      ),
-      title: "FlashRank",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconBrandOpenai className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Portkey AI</span>
-        </div>
-      ),
-      title: "Portkey AI",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconActivity className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">Logfire</span>
-        </div>
-      ),
-      title: "Logfire",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconChartBar className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">LangSmith</span>
-        </div>
-      ),
-      title: "LangSmith",
-    },
-    {
-      node: (
-        <div className="flex items-center gap-3 text-neutral-600 hover:text-black transition-colors duration-200 select-none cursor-pointer">
-          <IconServer className="w-6 h-6 stroke-[1.75]" />
-          <span className="font-h3 text-2xl md:text-3xl font-semibold tracking-tight">FastAPI</span>
-        </div>
-      ),
-      title: "FastAPI",
-    },
-  ];
+  // Skeleton -> chat hand-off as an effect so the timer is cancelled if the user navigates back
+  // (hashchange to landing) before it fires; previously it would force the chat view open anyway.
+  useEffect(() => {
+    if (view !== 'skeleton') return;
+    const timer = setTimeout(() => setView('chat'), 1400);
+    return () => clearTimeout(timer);
+  }, [view]);
 
   if (view === 'loading') {
     return (
       <ChatbotLoadingTransition
         durationMs={3800}
-        onComplete={() => {
-          setView('skeleton');
-          setTimeout(() => {
-            setView('chat');
-          }, 1400);
-        }}
+        onComplete={() => setView('skeleton')}
       />
     );
   }
@@ -195,18 +209,14 @@ export default function App() {
         <NavBody>
           <NavbarLogo logoText="Cognivault" />
           <GooeyNav
-            items={[
-              { label: "Architecture", href: "#architecture" },
-              { label: "Subsystems", href: "#subsystems" },
-              { label: "Telemetry", href: "#telemetry" },
-            ]}
+            items={gooeyNavItems}
             particleCount={15}
-            particleDistances={[90, 10]}
+            particleDistances={gooeyNavDistances}
             particleR={100}
             initialActiveIndex={0}
             animationTime={600}
             timeVariance={300}
-            colors={[1, 2, 3, 1, 2, 3, 1, 4]}
+            colors={gooeyNavColors}
           />
           <div className="flex items-center gap-3 relative z-20 shrink-0">
             <NavbarButton variant="secondary" href={`${API_BASE_URL}/api/docs`} target="_blank" rel="noreferrer">
@@ -341,7 +351,7 @@ export default function App() {
         </section>
 
         {/* 5. Architecture Timeline */}
-        <section id="architecture" className="py-[32px] sm:py-[40px] md:py-[80px] px-3 sm:px-6 md:px-margin max-w-[1728px] mx-auto bg-page-bg overflow-hidden">
+        <section id="architecture" className="py-[32px] sm:py-[40px] md:py-[80px] px-3 sm:px-6 md:px-margin max-w-[1728px] mx-auto bg-page-bg overflow-clip">
           <BrandTimeline />
         </section>
 

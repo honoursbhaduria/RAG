@@ -1,5 +1,9 @@
 import React from 'react';
-import { LottieLight } from 'lottie-react';
+import { LottieLight, LottieInteractions, lottieInView } from 'lottie-react';
+
+// Play only while on screen: these SVG Lottie animations are heavy and otherwise keep
+// repainting on the main thread (even when display:none or scrolled away), stealing frames from scrolling.
+const PLAY_IN_VIEW = [lottieInView()];
 
 interface AstronautProps {
   className?: string;
@@ -12,12 +16,14 @@ export const AstronautLoader: React.FC<AstronautProps> = ({ className = '', size
       className={`relative flex items-center justify-center select-none animate-float-smooth ${className}`}
       style={{ width: `${size}px`, height: `${size}px` }}
     >
-      <LottieLight
-        src="/astronaut-3d.json"
-        loop={true}
-        autoplay={true}
-        className="w-full h-full object-contain"
-      />
+      <LottieInteractions interactions={PLAY_IN_VIEW}>
+        <LottieLight
+          src="/astronaut-3d.json"
+          loop={true}
+          autoplay={false}
+          className="w-full h-full object-contain"
+        />
+      </LottieInteractions>
     </div>
   );
 };

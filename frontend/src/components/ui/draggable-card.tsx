@@ -95,6 +95,9 @@ export const DraggableCardBody = ({
       dragConstraints={constraints}
       dragElastic={0.08}
       dragMomentum={true}
+      // Animated drag lift via motion (composes with the CSS rotate/scale utilities) instead of
+      // toggling a `scale-[1.03]` class, which snapped instantly and overrode the mobile scale.
+      whileDrag={{ scale: 1.03 }}
       onDragStart={() => {
         setIsDragging(true);
         document.body.style.cursor = "grabbing";
@@ -116,7 +119,7 @@ export const DraggableCardBody = ({
       onMouseLeave={handleMouseLeave}
       className={cn(
         "relative min-h-[300px] sm:min-h-[340px] w-[260px] sm:w-72 md:w-80 overflow-hidden rounded-2xl border border-neutral-300/80 dark:border-neutral-700/80 bg-white/95 p-4 sm:p-5 shadow-xl dark:bg-[#1c1c1f]/95 cursor-grab active:cursor-grabbing transition-shadow",
-        isDragging && "shadow-2xl scale-[1.03]",
+        isDragging && "shadow-2xl",
         className
       )}
     >

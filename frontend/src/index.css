@@ -292,7 +292,9 @@ body {
 }
 
 .animate-flap-bottom {
-  animation: flapBottom 0.14s cubic-bezier(0.2, 0.8, 0.4, 1.15) forwards;
+  /* `both` (not `forwards`): this flap has an animation-delay, and without backwards fill it sat
+     un-rotated (showing the new glyph) during the delay, then snapped to 90deg - a visible flicker. */
+  animation: flapBottom 0.14s cubic-bezier(0.2, 0.8, 0.4, 1.15) both;
   transform-origin: top;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
@@ -352,6 +354,7 @@ body {
 
 .animate-float-smooth {
   animation: floatSmooth 4.5s ease-in-out infinite;
+  will-change: transform;
 }
 
 .animate-pulse-glow {
@@ -360,4 +363,18 @@ body {
 
 .animate-orbit-spin {
   animation: orbitSpin 10s linear infinite;
+}
+
+/* Respect reduced-motion preferences for the decorative looping CSS animations. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-float-smooth,
+  .animate-pulse-glow,
+  .animate-orbit-spin,
+  .animate-shimmer {
+    animation: none !important;
+  }
 }

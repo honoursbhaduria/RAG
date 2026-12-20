@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { TextFlippingBoard } from "@/components/ui/text-flipping-board";
 
 interface Slide {
@@ -24,17 +24,30 @@ const SLIDES: Slide[] = [
 
 export default function TextFlippingBoardDemo() {
   const [msgIdx, setMsgIdx] = useState(0);
+  const [inView, setInView] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Only rotate slides while the board is on screen: each change re-flips 132 cells
+  // (hundreds of state updates), which is wasted main-thread work while scrolling elsewhere.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
+    if (!inView) return;
     const currentDuration = SLIDES[msgIdx].durationMs;
     const timer = setTimeout(() => {
       setMsgIdx((prev) => (prev + 1) % SLIDES.length);
     }, currentDuration);
     return () => clearTimeout(timer);
-  }, [msgIdx]);
+  }, [msgIdx, inView]);
 
   return (
-    <div className="flex w-full flex-col items-center justify-center gap-5 py-4">
+    <div ref={rootRef} className="flex w-full flex-col items-center justify-center gap-5 py-4">
       {/* Board Container */}
       <div className="relative w-full max-w-5xl">
         <TextFlippingBoard text={SLIDES[msgIdx].text} />

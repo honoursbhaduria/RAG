@@ -509,7 +509,6 @@ const KeystrokePreview = () => {
         {displayKey && (
           <motion.div
             key={animationKey}
-            layout
             initial={{ opacity: 0, scale: 0.5, y: 5 }}
             animate={{
               opacity: 1,
@@ -570,6 +569,13 @@ const KeyboardContent = ({
 }) => {
   const { typedText, setTypedText, simulateKeyStroke } = useKeyboardSound();
 
+  // simulateKeyStroke changes identity once the click-to-enable sound finishes loading.
+  // Reading it through a ref keeps that from restarting (and visibly re-typing) the auto-type demo.
+  const simulateKeyStrokeRef = useRef(simulateKeyStroke);
+  useEffect(() => {
+    simulateKeyStrokeRef.current = simulateKeyStroke;
+  }, [simulateKeyStroke]);
+
   useEffect(() => {
     if (!autoTypeText) return;
 
@@ -591,7 +597,7 @@ const KeyboardContent = ({
         const keyCode = CHAR_TO_KEY[char.toLowerCase()];
 
         if (keyCode) {
-          simulateKeyStroke(keyCode, 130);
+          simulateKeyStrokeRef.current(keyCode, 130);
         }
 
         setTypedText(autoTypeText.slice(0, i + 1));
@@ -612,13 +618,13 @@ const KeyboardContent = ({
       isCancelled = true;
       timers.forEach(clearTimeout);
     };
-  }, [autoTypeText, simulateKeyStroke, setTypedText]);
+  }, [autoTypeText, setTypedText]);
 
   return (
     <div className="flex flex-col items-center justify-center w-full max-w-full overflow-visible">
       {showTypedDisplay && (
         <div className="flex items-center justify-center mb-3 sm:mb-6 px-2 w-full max-w-full">
-          <div className="inline-flex items-center justify-center px-4 sm:px-6 py-1.5 sm:py-2.5 rounded-full bg-white/95 border border-line/60 backdrop-blur-md transition-all shadow-xs max-w-full">
+          <div className="inline-flex items-center justify-center px-4 sm:px-6 py-1.5 sm:py-2.5 rounded-full bg-white/95 border border-line/60 backdrop-blur-md shadow-xs max-w-full">
             <span className="font-mono text-xs sm:text-base md:text-lg font-semibold text-text tracking-wider text-center truncate">
               {typedText || <span className="text-muted/40 font-normal">...</span>}
               <span className="inline-block w-1.5 sm:w-2 h-3.5 sm:h-4 ml-1 bg-black animate-pulse align-middle" />
