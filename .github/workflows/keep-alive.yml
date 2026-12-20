@@ -1,0 +1,16 @@
+# Keeps the Render free-tier API warm: free services sleep after 15 idle minutes
+# and take 30-60 s to wake. Render's 750 free hours/month cover one service 24/7.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health
+        run: curl -fsS --max-time 90 --retry 2 https://cognivault-2zil.onrender.com/health

@@ -4,19 +4,13 @@ import uuid
 import json
 import logfire
 
-from qdrant_client import QdrantClient
-from qdrant_client.http import models
-
 from app.config import settings
-from app.services.retrieval.embedding import (
-    embed_documents_with_fallback,
-    VECTOR_DIMS,
-)
+from app.services.retrieval.embedding import embed_documents_with_fallback
 from app.ingestion.loaders.pdf import parse_pdf
 from app.ingestion.loaders.html import parse_html
 from app.ingestion.loaders.text import parse_text
 from app.ingestion.chunking.splitter import chunk_text
-from app.services.retrieval.qdrant_service import client as _shared_qdrant_client
+from app.services.retrieval import vector_store
 
 logfire_token = os.getenv("LOGFIRE_TOKEN")
 if logfire_token:
@@ -26,9 +20,6 @@ else:
 
 # Local folder where parsed + chunked JSON metadata is saved (replaces GCS processed bucket)
 PROCESSED_DATA_DIR = "processed_data"
-
-# Initialize Qdrant Client
-qdrant_client = _shared_qdrant_client  # reuse one client (embedded mode allows only one)
 
 
 def save_processed_locally(data: dict, source_type: str, filename: str) -> str:
@@ -42,7 +33,7 @@ def save_processed_locally(data: dict, source_type: str, filename: str) -> str:
 
 
 def process_file(file_path: str, filename: str, source_type: str):
-    """Parse → chunk → save locally → embed → index in Qdrant."""
+    """Parse → chunk → save locally → embed → index in pgvector."""
     with logfire.span("Processing File", file=filename, source=source_type):
         try:
             # 1. Extract text based on file extension
@@ -78,33 +69,18 @@ def process_file(file_path: str, filename: str, source_type: str):
             local_path = save_processed_locally(processed_data, source_type, filename)
             logfire.info(f"Saved processed data → {local_path}")
 
-            # 4. Embed (Gemini with per-batch local fallback) and index in Qdrant.
+            # 4. Embed (Gemini with per-batch local fallback) and index in pgvector.
             #    Each point stores its vector under the named field matching the
             #    model that produced it ("gemini" 3072-dim or "local" 768-dim).
             with logfire.span("Vectorizing & Indexing"):
                 embedded = embed_documents_with_fallback(chunks)
-                points = [
-                    models.PointStruct(
-                        id=str(uuid.uuid4()),
-                        vector={vector_name: vector},
-                        payload={
-                            "text": chunk,
-                            "source": filename,
-                            "source_type": source_type,
-                            "embedder": vector_name,
-                        },
-                    )
-                    for chunk, (vector_name, vector) in zip(chunks, embedded)
-                ]
-
-                qdrant_client.upsert(
-                    collection_name=settings.QDRANT_COLLECTION,
-                    points=points,
+                n_points = vector_store.upsert_chunks(
+                    chunks, embedded, source=filename, source_type=source_type
                 )
                 n_gemini = sum(1 for vn, _ in embedded if vn == "gemini")
                 n_local = len(embedded) - n_gemini
                 logfire.info(
-                    f"Indexed {len(points)} points from {filename} "
+                    f"Indexed {n_points} chunks from {filename} "
                     f"(gemini={n_gemini}, local={n_local})."
                 )
 
@@ -124,36 +100,16 @@ def process_directory(dir_path: str, source_type: str):
 def run_universal_ingestion(base_dir: str, explicit_source_type: str = None, wipe: bool = False):
     """
     Scan base_dir, map sub-folders to source types, and ingest all documents.
-    Pass --wipe to drop and recreate the Qdrant collection before ingestion.
+    Pass --wipe to drop and recreate the vector table before ingestion.
     """
     with logfire.span("Universal Ingestion Started", base_directory=base_dir):
 
-        # Wipe collection if requested
         if wipe:
-            with logfire.span("Wiping Collection"):
-                if qdrant_client.collection_exists(settings.QDRANT_COLLECTION):
-                    qdrant_client.delete_collection(settings.QDRANT_COLLECTION)
-                    logfire.info(f"Collection '{settings.QDRANT_COLLECTION}' deleted.")
-
-        # Create collection with TWO named vector fields so Gemini-embedded and
-        # locally-embedded chunks can live side by side in one collection:
-        #   "gemini" → 3072-dim   |   "local" → 768-dim
-        if not qdrant_client.collection_exists(settings.QDRANT_COLLECTION):
-            qdrant_client.create_collection(
-                collection_name=settings.QDRANT_COLLECTION,
-                vectors_config={
-                    name: models.VectorParams(
-                        size=dim,
-                        distance=models.Distance.COSINE,
-                    )
-                    for name, dim in VECTOR_DIMS.items()
-                },
-            )
-            dims = ", ".join(f"{n}={d}" for n, d in VECTOR_DIMS.items())
-            logfire.info(
-                f"Created collection '{settings.QDRANT_COLLECTION}' "
-                f"with named vectors ({dims}, Cosine)."
-            )
+            with logfire.span("Wiping vector table"):
+                vector_store.recreate_schema()
+                logfire.info("Vector table recreated.")
+        else:
+            vector_store.ensure_schema()
 
         if os.path.isfile(base_dir):
             source_type = explicit_source_type or "test"
@@ -206,7 +162,3 @@ if __name__ == "__main__":
 
     run_universal_ingestion(target_dir, explicit_source_type=explicit_type, wipe=wipe_requested)
     logfire.info("Ingestion job completed.")
-    try:
-        qdrant_client.close()
-    except Exception:
-        pass

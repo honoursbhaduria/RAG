@@ -28,7 +28,7 @@ def generate_node(state: AgentState):
             items = []
             for i, fn in enumerate(filenames, 1):
                 ext = fn.split('.')[-1].upper() if '.' in fn else 'FILE'
-                items.append(f"{i}. **`{fn}`** (`{ext}` Document) — Indexed in Qdrant & ready for questions")
+                items.append(f"{i}. **`{fn}`** (`{ext}` Document) — Indexed & ready for questions")
             items_str = "\n".join(items)
             content = (
                 f"### 📂 Attached Files in this Chat ({len(filenames)}/5)\n\n"

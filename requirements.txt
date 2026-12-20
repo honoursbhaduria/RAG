@@ -18,7 +18,7 @@ langchain-google-genai      # LangChain integration for Gemini models
 
 # --- VECTOR DB & RETRIEVAL ---
 qdrant-client               # Vector Database for semantic search
-fastembed                   # Local ONNX embedding fallback (768-dim bge-base)
+huggingface-hub             # Downloads the local bge-small ONNX embedding fallback
 flashrank                   # Ultra-fast local cross-encoder for semantic reranking
 
 # --- LANGCHAIN & AGENTIC ORCHESTRATION ---

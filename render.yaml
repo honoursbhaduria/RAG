@@ -2,13 +2,26 @@ services:
   - type: web
     name: cognivault-api
     runtime: python
-    buildCommand: pip install --upgrade pip && pip install -r requirements-prod.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # Model is downloaded at build time into the project dir, so the first upload
+    # after a restart doesn't stall on a download.
+    buildCommand: >-
+      pip install --upgrade pip && pip install -r requirements-prod.txt &&
+      python -c "from app.services.retrieval.embedding import download_local_model; download_local_model()"
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-keep-alive 30
     healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      # Keep native thread pools small: lower RAM on the 512 MB instance.
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
+      - key: LOCAL_MODEL_CACHE_DIR
+        value: /opt/render/project/src/.cache/models
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_FALLBACK_API_KEY
@@ -18,10 +31,6 @@ services:
       - key: GROQ_FALLBACK_MODEL
         value: openai/gpt-oss-20b
       - key: GEMINI_API_KEY
-        sync: false
-      - key: QDRANT_CLUSTER_ENDPOINT
-        sync: false
-      - key: QDRANT_API_KEY
         sync: false
       - key: PORTKEY_API_KEY
         sync: false

@@ -4,15 +4,16 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 
+# Small native thread pools keep RAM low on 512 MB instances. Must be set before
+# onnxruntime / tokenizers are imported; setdefault lets the environment override.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 class Settings:
     # --- GEMINI EMBEDDINGS ---
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-    # --- VECTOR DB (QDRANT) ---
-    QDRANT_URL = os.getenv("QDRANT_CLUSTER_ENDPOINT")
-    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-    QDRANT_PATH = os.getenv("QDRANT_PATH", "./qdrant_db")
-    QDRANT_COLLECTION = "enterprise_rag"
+    # Vector store: pgvector on Neon (uses NEON_DATABASE_URL / DATABASE_URL below).
 
     # --- REASONING ENGINE (GROQ) ---
     # NOTE: current Groq keys only grant access to the gpt-oss / compound family.

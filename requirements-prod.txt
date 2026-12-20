@@ -1,7 +1,7 @@
 # ==============================================================================
 # PRODUCTION REQUIREMENTS — Render & Production API
 # Excludes heavy local evaluation packages (ragas, deepeval, sentence-transformers, streamlit).
-# Embedding fallback uses fastembed (ONNX) instead of sentence-transformers.
+# Embedding fallback runs bge-small on onnxruntime instead of sentence-transformers.
 # and unused GCP packages that cause dependency resolution conflicts.
 # ==============================================================================
 
@@ -14,11 +14,15 @@ requests==2.33.1
 numpy==2.4.4
 pytz==2026.2
 
-# --- VECTOR DB & RETRIEVAL ---
-qdrant-client==1.19.0
+# --- RETRIEVAL ---
+# Vectors live in Neon Postgres via pgvector (psycopg2 below); no Qdrant client needed.
 FlashRank==0.2.10
-# Local embedding fallback (ONNX, no torch) used when Gemini is unavailable.
-fastembed==0.8.0
+# Local embedding fallback (bge-small ONNX) runs on onnxruntime + tokenizers,
+# which FlashRank already installs; huggingface-hub downloads the model files.
+huggingface-hub==1.33.0
+# tokenizers 1.0 removed enable_truncation/enable_padding (used here and by FlashRank).
+tokenizers==0.23.3
+onnxruntime==1.32.0
 
 # --- LANGCHAIN & AGENTIC ORCHESTRATION ---
 langchain==1.2.18

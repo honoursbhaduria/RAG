@@ -1,8 +1,10 @@
 import logfire
-from portkey_ai import Portkey, createHeaders, PORTKEY_GATEWAY_URL
-from langchain_openai import ChatOpenAI
 
 from app.config import settings
+
+# portkey_ai and langchain_openai are imported lazily, only when a real Portkey
+# key is configured: together they cost ~65 MB of RAM, which matters on a
+# 512 MB instance where Portkey is usually disabled.
 
 
 # Production gateway config:
@@ -22,10 +24,21 @@ GATEWAY_CONFIG = {
     ]
 }
 
-portkey_client = Portkey(
-    api_key=settings.PORTKEY_API_KEY or "pk-dummy-key",
-    config=GATEWAY_CONFIG
-)
+def has_portkey() -> bool:
+    key = (settings.PORTKEY_API_KEY or "").strip()
+    return bool(key) and not key.startswith("pk-dummy")
+
+
+_portkey_client = None
+
+
+def get_portkey_client():
+    """Portkey SDK client, created on first use (only when a real key is set)."""
+    global _portkey_client
+    if _portkey_client is None:
+        from portkey_ai import Portkey
+        _portkey_client = Portkey(api_key=settings.PORTKEY_API_KEY.strip(), config=GATEWAY_CONFIG)
+    return _portkey_client
 
 
 def get_langchain_llm(feature: str = "rag"):
@@ -52,14 +65,12 @@ def get_langchain_llm(feature: str = "rag"):
     )
 
     # Portkey LLM (if valid key provided)
-    has_portkey = bool(
-        settings.PORTKEY_API_KEY
-        and settings.PORTKEY_API_KEY.strip()
-        and not settings.PORTKEY_API_KEY.strip().startswith("pk-dummy")
-    )
 
-    if has_portkey:
+    if has_portkey():
         try:
+            from portkey_ai import createHeaders, PORTKEY_GATEWAY_URL
+            from langchain_openai import ChatOpenAI
+
             api_key = settings.PORTKEY_API_KEY.strip()
             portkey_llm = ChatOpenAI(
                 api_key=api_key,
@@ -105,16 +116,11 @@ def generate_completion(prompt: str, feature: str = "rag", temperature: float = 
     Returns (content, cache_status).
     """
     temp = max(0.0, min(1.0, float(temperature)))
-    has_portkey = bool(
-        settings.PORTKEY_API_KEY
-        and settings.PORTKEY_API_KEY.strip()
-        and not settings.PORTKEY_API_KEY.strip().startswith("pk-dummy")
-    )
 
     # Tier 1: Portkey gateway
-    if has_portkey:
+    if has_portkey():
         try:
-            response = portkey_client.chat.completions.create(
+            response = get_portkey_client().chat.completions.create(
                 messages=[{"role": "user", "content": prompt}],
                 temperature=temp
             )

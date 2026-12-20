@@ -63,5 +63,5 @@ def rerank_documents(query: str, documents: list[str], top_n: int = 5) -> list[s
 
     except Exception as e:
         logfire.error(f"❌ [Reranker] Semantic Reranking Failed: {e}")
-        # Fallback to the original Qdrant order to ensure the user still gets an answer
+        # Fallback to the original retrieval order to ensure the user still gets an answer
         return documents[:top_n]

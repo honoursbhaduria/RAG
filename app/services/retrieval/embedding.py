@@ -6,17 +6,26 @@ from app.config import settings
 
 BATCH_SIZE = 50
 
-# ── Named vector fields in Qdrant ───────────────────────────────────────────────
-# A single collection stores BOTH embedding types side by side, so documents
+# ── Named vector fields (pgvector columns) ───────────────────────────────────────────────
+# One table stores BOTH embedding types side by side, so documents
 # embedded with Gemini and documents embedded with the local fallback can coexist.
 GEMINI_VECTOR = "gemini"
 LOCAL_VECTOR = "local"
 
 GEMINI_DIM = 3072   # models/gemini-embedding-2-preview
-LOCAL_DIM = 768     # BAAI/bge-base-en-v1.5 via fastembed (ONNX, no torch)
+LOCAL_DIM = 384     # BAAI/bge-small-en-v1.5 (ONNX, no torch)
 
-LOCAL_MODEL_NAME = "BAAI/bge-base-en-v1.5"
-LOCAL_CACHE_DIR = os.getenv("FASTEMBED_CACHE_DIR", "/tmp/fastembed")
+LOCAL_MODEL_NAME = "BAAI/bge-small-en-v1.5"
+# Quantized ONNX export of bge-small (same files fastembed uses), ~67 MB on disk.
+LOCAL_MODEL_REPO = "qdrant/bge-small-en-v1.5-onnx-q"
+LOCAL_MODEL_FILES = ["model_optimized.onnx", "tokenizer.json", "config.json"]
+LOCAL_MAX_TOKENS = 512
+LOCAL_BATCH_SIZE = 1   # attention buffers scale with batch*seq^2; 1 keeps the peak ~40 MB
+# Kept inside the project dir so a model downloaded at build time survives into runtime.
+LOCAL_CACHE_DIR = os.getenv(
+    "LOCAL_MODEL_CACHE_DIR",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".cache", "models"),
+)
 
 # How long to wait before re-probing Gemini after a failure. Prevents one
 # transient error (or a key that gets fixed later) from disabling Gemini for
@@ -74,26 +83,90 @@ def _mark_gemini_failed():
 
 
 _local_error: str | None = None
+_local_failed_at: float = 0.0
+LOCAL_RETRY_COOLDOWN_S = 120
+
+
+def download_local_model() -> str:
+    """Fetch the local model files (idempotent). Run at build time so runtime never downloads."""
+    from huggingface_hub import snapshot_download
+    return snapshot_download(
+        repo_id=LOCAL_MODEL_REPO,
+        allow_patterns=LOCAL_MODEL_FILES,
+        cache_dir=LOCAL_CACHE_DIR,
+    )
+
+
+class _LocalEncoder:
+    """bge-small via onnxruntime + tokenizers: CLS pooling, L2-normalised.
+
+    Runs the ONNX session directly (instead of through fastembed) so we can turn
+    off the CPU memory arena and memory-pattern planning: ~100 MB resident
+    instead of ~280 MB, which is what lets it fit on a 512 MB instance.
+    Output matches fastembed's BAAI/bge-small-en-v1.5 embeddings exactly.
+    """
+
+    def __init__(self, model_dir: str):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        self._np = __import__("numpy")
+        self.tokenizer = Tokenizer.from_file(os.path.join(model_dir, "tokenizer.json"))
+        self.tokenizer.enable_truncation(max_length=LOCAL_MAX_TOKENS)
+        self.tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = 1
+        so.inter_op_num_threads = 1
+        so.enable_cpu_mem_arena = False
+        so.enable_mem_pattern = False
+        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+        self.session = ort.InferenceSession(
+            os.path.join(model_dir, "model_optimized.onnx"), so, providers=["CPUExecutionProvider"]
+        )
+        self.input_names = {i.name for i in self.session.get_inputs()}
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        np = self._np
+        out: list[list[float]] = []
+        for i in range(0, len(texts), LOCAL_BATCH_SIZE):
+            enc = self.tokenizer.encode_batch(texts[i : i + LOCAL_BATCH_SIZE])
+            ids = np.array([e.ids for e in enc], dtype=np.int64)
+            mask = np.array([e.attention_mask for e in enc], dtype=np.int64)
+            feed = {"input_ids": ids, "attention_mask": mask}
+            if "token_type_ids" in self.input_names:
+                feed["token_type_ids"] = np.zeros_like(ids)
+            cls = self.session.run(None, feed)[0][:, 0]
+            cls = cls / np.maximum(np.linalg.norm(cls, axis=1, keepdims=True), 1e-12)
+            out.extend(cls.astype(float).tolist())
+        return out
 
 
 def _get_local():
-    """Lazy-load the fastembed (ONNX) fallback, 768-dim. Loaded once.
-
-    fastembed runs on onnxruntime, which FlashRank already pulls in, so this
-    works on the slim production image without torch / sentence-transformers.
-    """
-    global _local_model, _local_error
-    if _local_model is not None or _local_error is not None:
+    """Lazy-load the local 384-dim fallback once. Returns None if it can't load."""
+    global _local_model, _local_error, _local_failed_at
+    if _local_model is not None:
         return _local_model
+    if _local_error is not None and time.time() - _local_failed_at < LOCAL_RETRY_COOLDOWN_S:
+        return None
     try:
-        from fastembed import TextEmbedding
-        _local_model = TextEmbedding(model_name=LOCAL_MODEL_NAME, cache_dir=LOCAL_CACHE_DIR)
+        _local_model = _LocalEncoder(download_local_model())
         logfire.info(f"Local embedding fallback loaded ({LOCAL_MODEL_NAME}, {LOCAL_DIM}-dim).")
     except Exception as e:
         _local_error = f"{type(e).__name__}: {e}"
+        _local_failed_at = time.time()
         logfire.error("Local embedding fallback unavailable: {err}", err=_local_error)
         _local_model = None
     return _local_model
+
+
+def release_memory():
+    """Return freed heap pages to the OS (glibc only). Keeps RSS flat on small instances."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
 
 
 def _local_encode(texts: list[str]) -> list[list[float]]:
@@ -103,7 +176,7 @@ def _local_encode(texts: list[str]) -> list[list[float]]:
             "No embedding backend available: Gemini failed (check GEMINI_API_KEY) and the "
             f"local fallback could not load ({_local_error})."
         )
-    return [v.tolist() for v in local_model.embed(texts, batch_size=16)]
+    return local_model.embed(texts)
 
 
 # ── Low-level embedding calls ─────────────────────────────────────────────────────
@@ -153,7 +226,7 @@ def embed_documents_with_fallback(chunks: list[str]) -> list[tuple[str, list[flo
 
     Tries Gemini first (3072-dim). If a batch still fails after
     GEMINI_MAX_ATTEMPTS (4) rate-limited attempts, the pipeline permanently
-    shifts to the local fastembed model (768-dim) for the remainder of
+    shifts to the local bge-small model (384-dim) for the remainder of
     the call — so ingestion always completes instead of dying on quota.
 
     Returns a list of (vector_name, vector) tuples aligned with `chunks`, where
@@ -177,7 +250,7 @@ def embed_documents_with_fallback(chunks: list[str]) -> list[tuple[str, list[flo
                 _mark_gemini_failed()
                 logfire.warning(
                     "Gemini failed on batch @{start} ({err}). "
-                    "Shifting to the local fallback (768-dim) for the rest of this document.",
+                    "Shifting to the local fallback (384-dim) for the rest of this document.",
                     start=i, err=str(e),
                 )
 
@@ -185,6 +258,8 @@ def embed_documents_with_fallback(chunks: list[str]) -> list[tuple[str, list[flo
             vecs = _local_embed_documents(batch)
         results.extend((LOCAL_VECTOR, v) for v in vecs)
 
+    if gemini_exhausted:
+        release_memory()
     return results
 
 
@@ -195,7 +270,7 @@ def embed_query(query: str, include_local: bool = True) -> dict[str, list[float]
 
     The local model is used when include_local is True (the collection holds
     locally-embedded points) or when Gemini is unavailable. Skipping it
-    otherwise keeps the ~200 MB ONNX model out of RAM on small instances.
+    otherwise keeps the ONNX model out of RAM on small instances.
     """
     out: dict[str, list[float]] = {}
 

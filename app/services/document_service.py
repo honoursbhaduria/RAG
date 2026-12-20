@@ -4,17 +4,12 @@ import time
 import uuid
 import tempfile
 import logfire
-from qdrant_client.http import models
 
 from app.config import settings
 from app.guardrails.rails import guard
 from app.ingestion.chunking.splitter import chunk_text
-from app.services.retrieval.embedding import embed_documents_with_fallback, LOCAL_VECTOR
-from app.services.retrieval.qdrant_service import (
-    client as qdrant_client,
-    ensure_collection,
-    mark_local_points_present,
-)
+from app.services.retrieval.embedding import embed_documents_with_fallback
+from app.services.retrieval.vector_store import upsert_chunks
 from app.ingestion.processor import save_processed_locally
 
 # Known malicious prompt injection, jailbreak, and policy evasion signatures
@@ -199,7 +194,7 @@ def ingest_document_to_rag(
     session_id: str | None = None
 ) -> dict:
     """
-    Executes the RAG ingestion pipeline: chunking, dual vector embedding, and Qdrant indexing.
+    Executes the RAG ingestion pipeline: chunking, dual vector embedding, and pgvector indexing.
     Tags vectors with session_id to enable session-scoped retrieval in active chats.
     """
     with logfire.span("RAG Ingestion Pipeline", file=filename, source=source_type, session_id=session_id):
@@ -207,32 +202,12 @@ def ingest_document_to_rag(
         if not chunks:
             raise ValueError(f"Document '{filename}' yielded no text chunks after parsing.")
 
-        # Dual vector embedding (Gemini 3072-d with local 768-d fallback)
+        # Dual vector embedding (Gemini 3072-d with local 384-d fallback)
         embedded = embed_documents_with_fallback(chunks)
 
-        points = [
-            models.PointStruct(
-                id=str(uuid.uuid4()),
-                vector={vector_name: vector},
-                payload={
-                    "text": chunk,
-                    "source": filename,
-                    "source_type": source_type,
-                    "session_id": session_id or "",
-                    "embedder": vector_name,
-                    "timestamp": time.time(),
-                },
-            )
-            for chunk, (vector_name, vector) in zip(chunks, embedded)
-        ]
-
-        ensure_collection()
-        qdrant_client.upsert(
-            collection_name=settings.QDRANT_COLLECTION,
-            points=points,
+        n_indexed = upsert_chunks(
+            chunks, embedded, source=filename, source_type=source_type, session_id=session_id
         )
-        if any(name == LOCAL_VECTOR for name, _ in embedded):
-            mark_local_points_present()
 
         # Save metadata record locally
         processed_data = {
@@ -240,7 +215,7 @@ def ingest_document_to_rag(
             "session_id": session_id,
             "source_type": source_type,
             "chunks": chunks,
-            "indexed_points": len(points),
+            "indexed_points": n_indexed,
             "timestamp": time.time()
         }
         save_processed_locally(processed_data, source_type, filename)
@@ -248,10 +223,10 @@ def ingest_document_to_rag(
         # Generate a brief preview / summary of first chunk
         preview = chunks[0][:300] + "..." if len(chunks[0]) > 300 else chunks[0]
 
-        logfire.info(f"Successfully indexed {len(points)} chunks from '{filename}' into Qdrant.")
+        logfire.info(f"Successfully indexed {n_indexed} chunks from '{filename}' into pgvector.")
         return {
             "chunks_count": len(chunks),
-            "points_indexed": len(points),
+            "points_indexed": n_indexed,
             "preview": preview,
         }
 
@@ -263,7 +238,7 @@ def process_and_ingest_uploaded_file(
 ) -> dict:
     """
     End-to-end handler for uploaded files:
-    Extract text -> Run Guardrails -> Chunk & Embed -> Index in Qdrant with session metadata.
+    Extract text -> Run Guardrails -> Chunk & Embed -> Index in pgvector with session metadata.
     """
     # Pre-parse raw content check for script injection and exploits
     try:

@@ -32,7 +32,7 @@ from app.agents.graph import rag_agent
 from app.guardrails import initialize_rails, guard
 from app.services.code_service import generate_code_assistance
 from app.services.document_service import process_and_ingest_uploaded_file
-from app.services.retrieval.qdrant_service import delete_document_chunks, delete_session_chunks
+from app.services.retrieval.vector_store import delete_document_chunks, delete_session_chunks
 from app.services.session_store import (
     save_session_document,
     get_session_documents as db_get_session_documents,
@@ -86,6 +86,11 @@ app.add_middleware(
 @app.on_event("startup")
 def startup_event():
     initialize_rails()
+    try:
+        from app.services.retrieval.vector_store import ensure_schema
+        ensure_schema()
+    except Exception as e:
+        logfire.warning("Vector store schema check failed at startup: {err}", err=str(e))
     try:
         # The local embedding model is NOT warmed here: it loads lazily only when
         # Gemini is unavailable or locally-embedded points exist (saves RAM).
@@ -193,7 +198,7 @@ def diagnostic():
     report = {
         "groq": "unknown",
         "portkey": "unknown",
-        "qdrant": "unknown",
+        "vector_store": "unknown",
         "database": "unknown"
     }
 
@@ -215,13 +220,12 @@ def diagnostic():
     else:
         report["portkey"] = "disabled/dummy (using direct Groq fallback)"
 
-    # 3. Qdrant Test
+    # 3. Vector store (pgvector on Neon)
     try:
-        from app.services.retrieval.qdrant_service import client as qdrant_client
-        collections = qdrant_client.get_collections()
-        report["qdrant"] = f"ok (collections: {len(collections.collections)})"
+        from app.services.retrieval.vector_store import health as vector_health
+        report["vector_store"] = vector_health()
     except Exception as e:
-        report["qdrant"] = f"error: {str(e)[:100]}"
+        report["vector_store"] = f"error: {str(e)[:100]}"
 
     # 4. Database Test
     try:
@@ -257,7 +261,7 @@ SESSION_ACTIVE_DOCS: dict[str, list[dict]] = {}
     tags=["Agentic RAG"],
     summary="Execute Enterprise RAG Query",
     description="""
-Executes the full LangGraph RAG flow with memory, NeMo Guardrails, multi-vector Qdrant retrieval, and FlashRank cross-encoder reranking.
+Executes the full LangGraph RAG flow with memory, NeMo Guardrails, multi-vector pgvector retrieval, and FlashRank cross-encoder reranking.
 
 **Example cURL:**
 ```bash
@@ -421,7 +425,7 @@ class UploadFileResponse(BaseModel):
     filename: str = Field(..., description="Name of the processed file (or comma-separated list)")
     session_id: Optional[str] = Field(None, description="Session or conversation ID associated with the uploaded file")
     chunks_count: Optional[int] = Field(None, description="Number of text chunks extracted")
-    points_indexed: Optional[int] = Field(None, description="Number of vector points upserted to Qdrant")
+    points_indexed: Optional[int] = Field(None, description="Number of vector points stored in pgvector")
     preview: Optional[str] = Field(None, description="Document preview excerpt")
     guardrail_status: Optional[str] = Field(None, description="Status from NeMo Guardrails")
     message: Optional[str] = Field(None, description="Detailed status message")
@@ -435,7 +439,7 @@ class UploadFileResponse(BaseModel):
     response_model=UploadFileResponse,
     tags=["Ingestion & Guardrails"],
     summary="Upload Document(s) with Guardrails Validation & RAG Ingestion",
-    description="Validates uploaded documents against NeMo Guardrails, SQL/script injection attacks, chunks content, embeds using dual vectors, and indexes into Qdrant with session isolation."
+    description="Validates uploaded documents against NeMo Guardrails, SQL/script injection attacks, chunks content, embeds using dual vectors, and indexes into pgvector (Neon) with session isolation."
 )
 async def upload_document(
     files: Optional[List[UploadFile]] = File(None),
@@ -445,7 +449,7 @@ async def upload_document(
     """
     Upload one or multiple documents (PDF, TXT, MD, Python, JSON, HTML, etc.).
     Enforces a strict limit of up to 5 documents per chat session.
-    Every file systematically undergoes parsing, injection checks, chunking, dual embedding, and Qdrant storage.
+    Every file systematically undergoes parsing, injection checks, chunking, dual embedding, and pgvector storage.
     """
     session_key = session_id or "default_user"
     if session_key not in SESSION_ACTIVE_DOCS:
@@ -593,7 +597,7 @@ def get_session_documents(session_id: str):
 
 @app.delete("/session/{session_id}/documents/{filename}", tags=["Ingestion & Guardrails"])
 def delete_session_document(session_id: str, filename: str):
-    """Deletes a specific document from a chat session and purges its vectors from Qdrant."""
+    """Deletes a specific document from a chat session and purges its vectors."""
     delete_document_chunks(filename=filename, session_id=session_id)
     db_delete_session_document(session_id, filename)
     if session_id in SESSION_ACTIVE_DOCS:
@@ -610,7 +614,7 @@ def delete_session_document(session_id: str, filename: str):
 
 @app.delete("/session/{session_id}/documents", tags=["Ingestion & Guardrails"])
 def clear_session_documents(session_id: str):
-    """Clears all documents from a chat session and purges all its vectors from Qdrant."""
+    """Clears all documents from a chat session and purges all its vectors."""
     delete_session_chunks(session_id=session_id)
     db_clear_session_documents(session_id)
     if session_id in SESSION_ACTIVE_DOCS:

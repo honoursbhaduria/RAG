@@ -1,6 +1,6 @@
 import logfire
 from app.agents.state import AgentState
-from app.services.retrieval.qdrant_service import (
+from app.services.retrieval.vector_store import (
     search_session_documents,
     get_session_chunks,
     search_enterprise_knowledge,
